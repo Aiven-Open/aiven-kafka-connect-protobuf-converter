@@ -110,6 +110,64 @@ class ProtobufConverterTest {
     }
 
     @Test
+    void derivesValueNamespaceFromUnqualifiedSchemaName() {
+        converter.configure(config(false), false);
+
+        final Schema schema = SchemaBuilder.struct()
+                .name("students")
+                .field("name", Schema.STRING_SCHEMA)
+                .build();
+        final Struct value = new Struct(schema).put("name", "Ada");
+
+        final byte[] bytes = converter.fromConnectData(
+                "jdbc-pg-source-studentsstudents", schema, value);
+        assertNotNull(bytes);
+
+        final String proto = registry.schemaForSubject("jdbc-pg-source-studentsstudents-value");
+        assertTrue(proto.contains("package students;"), proto);
+        assertTrue(proto.contains("message Value"), proto);
+
+        final SchemaAndValue decoded = converter.toConnectData(
+                "jdbc-pg-source-studentsstudents", bytes);
+        assertEquals("students.Value", decoded.schema().name());
+        assertEquals("Ada", ((Struct) decoded.value()).getString("name"));
+    }
+
+    @Test
+    void derivesKeyNamespaceFromUnqualifiedSchemaName() {
+        converter.configure(config(true), true);
+
+        final Schema schema = SchemaBuilder.struct()
+                .name("students")
+                .field("id", Schema.STRING_SCHEMA)
+                .build();
+        final Struct value = new Struct(schema).put("id", "s1");
+
+        final byte[] bytes = converter.fromConnectData(
+                "jdbc-pg-source-studentsstudents", schema, value);
+        assertNotNull(bytes);
+
+        final String proto = registry.schemaForSubject("jdbc-pg-source-studentsstudents-key");
+        assertTrue(proto.contains("package students;"), proto);
+        assertTrue(proto.contains("message Key"), proto);
+    }
+
+    @Test
+    void usesConnectNamespaceForUnnamedSchema() {
+        converter.configure(config(false), false);
+
+        final Schema schema = SchemaBuilder.struct()
+                .field("name", Schema.STRING_SCHEMA)
+                .build();
+        final Struct value = new Struct(schema).put("name", "Ada");
+
+        final byte[] bytes = converter.fromConnectData("users", schema, value);
+        final SchemaAndValue decoded = converter.toConnectData("users", bytes);
+
+        assertEquals("Connect.Value", decoded.schema().name());
+    }
+
+    @Test
     void readsKarapacePayloadWithOmittedMessageIndexes() {
         converter.configure(config(false), false);
         registry.preRegister("users-value", "com.example.User", "name");
@@ -229,6 +287,7 @@ class ProtobufConverterTest {
         private final AtomicInteger nextId = new AtomicInteger(1);
         private final Map<String, Integer> ids = new ConcurrentHashMap<>();
         private final Map<Integer, String> schemas = new ConcurrentHashMap<>();
+        private final Map<String, String> schemasBySubject = new ConcurrentHashMap<>();
         private final List<String> requestPaths = new CopyOnWriteArrayList<>();
         private volatile String lastAuthorization;
 
@@ -278,6 +337,7 @@ class ProtobufConverterTest {
                 schemas.put(newId, schema);
                 return newId;
             });
+            schemasBySubject.put(subject, schema);
             if (register) {
                 return json(200, Map.of("id", id));
             }
@@ -335,6 +395,10 @@ class ProtobufConverterTest {
 
         private List<String> requestPaths() {
             return requestPaths;
+        }
+
+        private String schemaForSubject(String subject) {
+            return schemasBySubject.get(subject);
         }
 
         private String lastAuthorization() {

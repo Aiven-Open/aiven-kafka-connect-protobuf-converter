@@ -61,8 +61,11 @@ The prefixed form wins when both are present. Example:
 ```
 
 Subjects follow `TopicNameStrategy`: `<topic>-key` and `<topic>-value`.
-Client properties such as timeouts, proxy, and auth settings are forwarded to
-the REST client.
+Unqualified Connect schema names are given a `.Value` or `.Key` suffix before
+Protobuf generation, so a value schema named `students` produces package
+`students` and message `Value`. Names that already contain a dot, such as
+`com.example.User`, are left unchanged. Client properties such as timeouts,
+proxy, and auth settings are forwarded to the REST client.
 
 ## Design
 
