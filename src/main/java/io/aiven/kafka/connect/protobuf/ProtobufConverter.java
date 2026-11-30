@@ -1,0 +1,120 @@
+/*
+ * Copyright 2026 Aiven Ltd.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.aiven.kafka.connect.protobuf;
+
+import com.google.protobuf.Message;
+import io.apicurio.registry.serde.kafka.KafkaDeserializer;
+import io.apicurio.registry.serde.kafka.KafkaSerializer;
+import io.apicurio.registry.utils.converter.protobuf.ProtobufData;
+import io.apicurio.registry.utils.protobuf.schema.ProtobufSchema;
+import org.apache.kafka.common.header.Headers;
+import org.apache.kafka.connect.data.Schema;
+import org.apache.kafka.connect.data.SchemaAndValue;
+import org.apache.kafka.connect.errors.ConnectException;
+import org.apache.kafka.connect.storage.Converter;
+
+import java.io.Closeable;
+import java.io.IOException;
+import java.util.Map;
+
+/**
+ * Kafka Connect converter for Protobuf using a Confluent-compatible Schema Registry.
+ *
+ * <p>The value written to Kafka follows the Confluent Protobuf wire format:
+ * {@code 0x00 | 4-byte schema id | message indexes | protobuf payload}.
+ */
+public class ProtobufConverter implements Converter, Closeable {
+
+    private final ProtobufData protobufData = new ProtobufData();
+
+    private KafkaSerializer<ProtobufSchema, Message> serializer;
+    private KafkaDeserializer<ProtobufSchema, Message> deserializer;
+    private ConfluentSchemaResolver schemaResolver;
+
+    @Override
+    public void configure(Map<String, ?> configs, boolean isKey) {
+        close();
+
+        final ConverterConfig config = ConverterConfig.of(configs, isKey);
+        final ConfluentRegistryClient client = new ConfluentRegistryClient(config);
+        schemaResolver = new ConfluentSchemaResolver(client, config.autoRegisterSchemas());
+        serializer = ConfluentProtobufSerde.serializer(schemaResolver);
+        deserializer = ConfluentProtobufSerde.deserializer(schemaResolver);
+
+        // KafkaSerializer/BaseSerde may add keys to this map, so give each side its own copy.
+        serializer.configure(new java.util.HashMap<>(config.serdeConfigs()), isKey);
+        deserializer.configure(new java.util.HashMap<>(config.serdeConfigs()), isKey);
+    }
+
+    @Override
+    public byte[] fromConnectData(String topic, Schema schema, Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (serializer == null) {
+            throw new ConnectException("Converter has not been configured");
+        }
+        final Message message = protobufData.fromConnectData(schema, value);
+        return message == null ? null : serializer.serialize(topic, message);
+    }
+
+    @Override
+    public byte[] fromConnectData(String topic, Headers headers, Schema schema, Object value) {
+        // Confluent's wire format does not use Kafka headers. Deliberately ignore them so that
+        // Apicurio's header handler does not add Apicurio-specific message-type metadata.
+        return fromConnectData(topic, schema, value);
+    }
+
+    @Override
+    public SchemaAndValue toConnectData(String topic, byte[] value) {
+        if (value == null || value.length == 0) {
+            return SchemaAndValue.NULL;
+        }
+        if (deserializer == null) {
+            throw new ConnectException("Converter has not been configured");
+        }
+        final Message message = deserializer.deserialize(topic, value);
+        return message == null ? SchemaAndValue.NULL : protobufData.toConnectData(message);
+    }
+
+    @Override
+    public SchemaAndValue toConnectData(String topic, Headers headers, byte[] value) {
+        return toConnectData(topic, value);
+    }
+
+    @Override
+    public void close() {
+        try {
+            if (serializer != null) {
+                serializer.close();
+            }
+            if (deserializer != null) {
+                deserializer.close();
+            }
+            // Serde close normally closes the shared resolver. Close it explicitly as well so a
+            // partially configured converter cannot leak the registry client.
+            if (schemaResolver != null) {
+                schemaResolver.close();
+            }
+        } catch (IOException e) {
+            throw new ConnectException("Failed to close the schema registry client", e);
+        } finally {
+            serializer = null;
+            deserializer = null;
+            schemaResolver = null;
+        }
+    }
+}

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<assembly xmlns="http://maven.apache.org/ASSEMBLY/2.2.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/ASSEMBLY/2.2.0 https://maven.apache.org/xsd/assembly-2.2.0.xsd">
+  <id>connect-plugin</id>
+
+  <formats>
+    <format>zip</format>
+  </formats>
+  <includeBaseDirectory>false</includeBaseDirectory>
+
+  <!--
+    Kafka Connect scans a plugin directory for JARs. Keep dependencies as separate
+    JARs rather than shading them into one artifact: this preserves each jar's
+    META-INF/services entries and signatures. compile/runtime dependencies are
+    included; provided dependencies such as connect-api are not, because the
+    Connect worker supplies them.
+  -->
+  <dependencySets>
+    <dependencySet>
+      <outputDirectory>/</outputDirectory>
+      <useProjectArtifact>true</useProjectArtifact>
+      <scope>runtime</scope>
+      <unpack>false</unpack>
+    </dependencySet>
+  </dependencySets>
+
+  <files>
+    <file>
+      <source>${project.basedir}/LICENSE</source>
+      <outputDirectory>/</outputDirectory>
+      <destName>LICENSE</destName>
+    </file>
+    <file>
+      <source>${project.basedir}/NOTICE</source>
+      <outputDirectory>/</outputDirectory>
+      <destName>NOTICE</destName>
+    </file>
+    <file>
+      <source>${project.basedir}/README.md</source>
+      <outputDirectory>/</outputDirectory>
+      <destName>README.md</destName>
+    </file>
+  </files>
+</assembly>

@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <!-- Standalone project: deliberately has NO Apicurio parent POM. -->
+  <groupId>io.aiven</groupId>
+  <artifactId>aiven-kafka-connect-protobuf-converter</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <packaging>jar</packaging>
+  <name>Aiven Kafka Connect Protobuf converter</name>
+
+  <properties>
+    <maven.compiler.release>17</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <apicurio.version>3.3.6</apicurio.version>
+    <!-- Apache-2.0 licensed client (see client/LICENSE in confluentinc/schema-registry). -->
+    <confluent.version>8.0.0</confluent.version>
+    <!-- Compile-time only: the Connect runtime provides these. -->
+    <kafka.version>3.9.2</kafka.version>
+    <junit.version>5.11.4</junit.version>
+    <!-- Align transitive versions from Apicurio and Confluent; older core breaks newer databind. -->
+    <jackson.version>2.18.3</jackson.version>
+  </properties>
+
+  <!-- Confluent publishes its Apache-2.0 client artifacts in its own repository. -->
+  <repositories>
+    <repository>
+      <id>confluent</id>
+      <url>https://packages.confluent.io/maven/</url>
+    </repository>
+  </repositories>
+
+  <dependencies>
+    <!-- Connect <-> Protobuf mapping (Apache-2.0). -->
+    <dependency>
+      <groupId>io.apicurio</groupId>
+      <artifactId>apicurio-registry-utils-converter</artifactId>
+      <version>${apicurio.version}</version>
+      <exclusions>
+        <!-- Only ProtobufData is used; Avro/JSON converters are not needed. -->
+        <exclusion>
+          <groupId>io.apicurio</groupId>
+          <artifactId>apicurio-registry-avro-serde-kafka</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>io.apicurio</groupId>
+          <artifactId>apicurio-registry-jsonschema-serde-kafka</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>io.apicurio</groupId>
+          <artifactId>apicurio-registry-serde-common-avro</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+
+    <!-- Protobuf serde shell and schema parser (Apache-2.0). -->
+    <dependency>
+      <groupId>io.apicurio</groupId>
+      <artifactId>apicurio-registry-protobuf-serde-kafka</artifactId>
+      <version>${apicurio.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.apicurio</groupId>
+      <artifactId>apicurio-registry-schema-resolver</artifactId>
+      <version>${apicurio.version}</version>
+      <exclusions>
+        <!-- Our resolver never calls an Apicurio registry; drop the HTTP client adapters
+             (and their Vert.x/Netty stacks) while keeping the resolver contracts. -->
+        <exclusion>
+          <groupId>io.apicurio</groupId>
+          <artifactId>apicurio-registry-java-sdk-adapter-vertx</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>io.apicurio</groupId>
+          <artifactId>apicurio-registry-java-sdk-adapter-jdk</artifactId>
+        </exclusion>
+        <!-- Only Kiota's ApiException is referenced by Apicurio's serde base classes. -->
+        <exclusion>
+          <groupId>io.kiota</groupId>
+          <artifactId>kiota-serialization-jackson</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>com.microsoft.kiota</groupId>
+          <artifactId>microsoft-kiota-serialization-text</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>com.microsoft.kiota</groupId>
+          <artifactId>microsoft-kiota-serialization-form</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>com.microsoft.kiota</groupId>
+          <artifactId>microsoft-kiota-serialization-multipart</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+
+    <!-- Confluent-compatible Schema Registry REST client (Apache-2.0). -->
+    <dependency>
+      <groupId>io.confluent</groupId>
+      <artifactId>kafka-schema-registry-client</artifactId>
+      <version>${confluent.version}</version>
+    </dependency>
+
+    <!-- Explicit alignment of the transitive Jackson modules. -->
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-core</artifactId>
+      <version>${jackson.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <version>${jackson.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-annotations</artifactId>
+      <version>${jackson.version}</version>
+    </dependency>
+
+    <dependency>
+      <groupId>org.apache.kafka</groupId>
+      <artifactId>connect-api</artifactId>
+      <version>${kafka.version}</version>
+      <scope>provided</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>${junit.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.squareup.okhttp3</groupId>
+      <artifactId>mockwebserver</artifactId>
+      <version>4.12.0</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.5.2</version>
+      </plugin>
+
+      <!-- Produces a Kafka Connect plugin ZIP with all runtime dependencies. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-assembly-plugin</artifactId>
+        <version>3.7.1</version>
+        <configuration>
+          <descriptors>
+            <descriptor>src/assembly/connect-plugin.xml</descriptor>
+          </descriptors>
+          <appendAssemblyId>false</appendAssemblyId>
+        </configuration>
+        <executions>
+          <execution>
+            <id>connect-plugin</id>
+            <phase>package</phase>
+            <goals>
+              <goal>single</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

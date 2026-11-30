@@ -1,0 +1,31 @@
+Aiven Kafka Connect Protobuf converter
+Copyright 2026 Aiven Ltd.
+
+This product depends on software developed by the Apicurio project
+(https://github.com/Apicurio/apicurio-registry), version 3.3.6, licensed under
+the Apache License, Version 2.0. In particular it uses Apicurio's Protobuf
+serde, schema resolver contracts and Protobuf/Connect data mapping APIs.
+
+The following source files were written for this project using those Apache-2.0
+Apicurio APIs and behaviour as a reference. They carry the Apache License 2.0
+header and are recorded here as Apicurio-derived:
+
+  src/main/java/io/aiven/kafka/connect/protobuf/ConfluentProtobufSerde.java
+    Adapted to write Confluent message indexes instead of Apicurio type
+    references and to avoid Apicurio Kafka headers.
+
+  src/main/java/io/aiven/kafka/connect/protobuf/ConfluentSchemaResolver.java
+    Adapted to register and resolve schemas through the Confluent-compatible
+    Schema Registry API instead of an Apicurio registry client.
+
+  src/main/java/io/aiven/kafka/connect/protobuf/MessageIndexes.java
+    Adapted from Apicurio's varint index helpers for Confluent wire-format
+    message selection.
+
+This product also depends on io.confluent:kafka-schema-registry-client 8.0.0
+(https://github.com/confluentinc/schema-registry), whose client module is
+licensed under the Apache License, Version 2.0. No Confluent Community License
+artifact (including the Confluent Protobuf converter, serializer or provider)
+is used or distributed by this project.
+
+No source code was copied from Confluent's converter or serializer.
