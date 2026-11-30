@@ -16,7 +16,7 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <apicurio.version>3.3.6</apicurio.version>
     <!-- Apache-2.0 licensed client (see client/LICENSE in confluentinc/schema-registry). -->
-    <confluent.version>8.0.0</confluent.version>
+    <confluent.version>8.4.1</confluent.version>
     <!-- Compile-time only: the Connect runtime provides these. -->
     <kafka.version>3.9.2</kafka.version>
     <junit.version>5.11.4</junit.version>
