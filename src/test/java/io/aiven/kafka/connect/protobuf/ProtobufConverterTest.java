@@ -77,7 +77,7 @@ class ProtobufConverterTest {
     }
 
     @Test
-    void roundTripsConnectStructUsingConfluentWireFormat() throws IOException {
+    void roundTripsConnectStructUsingKarapaceWireFormat() throws IOException {
         converter.configure(config(false), false);
 
         final Schema schema = SchemaBuilder.struct()
@@ -110,11 +110,12 @@ class ProtobufConverterTest {
     }
 
     @Test
-    void readsConfluentPayloadWithOmittedMessageIndexes() {
+    void readsKarapacePayloadWithOmittedMessageIndexes() {
         converter.configure(config(false), false);
         registry.preRegister("users-value", "com.example.User", "name");
 
-        // Confluent permits an empty message-indexes array, meaning "first top-level message".
+        // The Protobuf wire format used by Karapace permits an empty message-indexes array,
+        // meaning "first top-level message".
         final byte[] bytes = {0, 0, 0, 0, 1, 0, 0x0a, 0x03, 0x41, 0x64, 0x61};
 
         final SchemaAndValue decoded = converter.toConnectData("users", bytes);
@@ -221,7 +222,7 @@ class ProtobufConverterTest {
         return configs;
     }
 
-    /** Minimal in-JVM implementation of the Confluent Schema Registry endpoints we use. */
+    /** Minimal in-JVM implementation of the Karapace Schema Registry endpoints we use. */
     private static final class MockSchemaRegistry implements AutoCloseable {
 
         private final MockWebServer server = new MockWebServer();

@@ -28,18 +28,19 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Thin adapter over Confluent's Apache-2.0 Schema Registry REST client.
+ * Thin adapter over Confluent's Apache-2.0 REST client for the
+ * Karapace Schema Registry API.
  *
  * <p>Only the two operations needed by the converter are used:
  * register/look up a schema under a subject and fetch a schema by its global id.
  */
-final class ConfluentRegistryClient implements Closeable {
+final class KarapaceRegistryClient implements Closeable {
 
     private static final String SCHEMA_TYPE = "PROTOBUF";
 
     private final RestService restService;
 
-    ConfluentRegistryClient(ConverterConfig config) {
+    KarapaceRegistryClient(ConverterConfig config) {
         final List<String> urls = Arrays.stream(config.schemaRegistryUrl().split(","))
                 .map(String::trim)
                 .filter(url -> !url.isEmpty())

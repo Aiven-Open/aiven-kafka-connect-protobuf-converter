@@ -28,7 +28,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Maps a Protobuf descriptor to the message indexes stored in the Confluent wire format.
+ * Maps a Protobuf descriptor to the message indexes stored in the Protobuf wire format used by
+ * Karapace.
  *
  * <p>The wire format stores a zig-zag varint encoded array of indexes. The first index selects a
  * top-level message in the schema file; subsequent indexes select nested messages. An empty array

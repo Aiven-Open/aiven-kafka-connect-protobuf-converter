@@ -11,21 +11,22 @@ Apache-2.0 Apicurio APIs and behaviour as a design reference. No Apicurio
 source was copied verbatim. They carry the Apache License 2.0 header and are
 recorded here as Apicurio-derived:
 
-  src/main/java/io/aiven/kafka/connect/protobuf/ConfluentProtobufSerde.java
+  src/main/java/io/aiven/kafka/connect/protobuf/KarapaceProtobufSerde.java
     Written using Apicurio's deserializer approach as a design reference,
     including the conventional ByteBuffer slice -> ByteBufferInputStream ->
-    DynamicMessage.parseFrom sequence; changed to read/write Confluent message
-    indexes and to avoid Apicurio Kafka headers.
+    DynamicMessage.parseFrom sequence; changed to read/write the message indexes
+    used by Karapace and to avoid Apicurio Kafka headers.
 
-  src/main/java/io/aiven/kafka/connect/protobuf/ConfluentSchemaResolver.java
-    Adapted to register and resolve schemas through the Confluent-compatible
-    Schema Registry API instead of an Apicurio registry client.
+  src/main/java/io/aiven/kafka/connect/protobuf/KarapaceSchemaResolver.java
+    Written to register and resolve schemas through the Karapace Schema Registry
+    API instead of an Apicurio registry client.
 
   src/main/java/io/aiven/kafka/connect/protobuf/MessageIndexes.java
     Written using Apicurio's varint index helpers as a design reference for
-    Confluent wire-format message selection.
+    the wire-format message selection used by Karapace.
 
-This product also depends on io.confluent:kafka-schema-registry-client 8.0.0
+This product targets Karapace and also depends on
+io.confluent:kafka-schema-registry-client 8.0.0
 (https://github.com/confluentinc/schema-registry), whose client module is
 licensed under the Apache License, Version 2.0. No Confluent Community License
 artifact (including the Confluent Protobuf converter, serializer or provider)

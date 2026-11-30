@@ -24,7 +24,7 @@ import java.util.Map;
  * Normalises Kafka Connect converter configurations.
  *
  * <p>Kafka Connect passes the worker configuration plus converter-specific properties to
- * {@code Converter.configure}. Converters in the Confluent ecosystem accept unprefixed keys such
+ * {@code Converter.configure}. Converters accept unprefixed keys such
  * as {@code schema.registry.url} and {@code basic.auth.credentials.source}; in a worker those keys
  * are normally written as {@code key.converter.*} or {@code value.converter.*}. Both forms are
  * accepted here, with the role-specific (prefixed) form taking precedence.
@@ -87,8 +87,8 @@ final class ConverterConfig {
         asString(clientConfigs, BASIC_AUTH_USER_INFO);
 
         final Map<String, Object> serdeConfigs = new HashMap<>(normalised);
-        // Force the Confluent Protobuf wire format: [0x00][4-byte id][message indexes][payload].
-        // Apicurio defaults include a length-delimited type reference, which Confluent readers
+        // Force the Protobuf wire format used by Karapace: [0x00][4-byte id][message indexes][payload].
+        // Apicurio defaults include a length-delimited type reference, which Karapace readers
         // do not understand.
         serdeConfigs.put(USE_ID, "globalId");
         serdeConfigs.put(SEND_TYPE_REF, "false");

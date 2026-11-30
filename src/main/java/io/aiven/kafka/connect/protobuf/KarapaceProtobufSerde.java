@@ -37,42 +37,42 @@ import java.nio.ByteBuffer;
 import java.util.List;
 
 /**
- * Apicurio serde classes adjusted to write/read the Confluent Protobuf wire format.
+ * Apicurio serde classes adjusted to write/read the Protobuf wire format used by Karapace.
  *
  * <p>Apicurio's defaults add a length-delimited type reference between the schema id and the
  * payload, and its deserializer needs that reference or a Kafka header to select a message type.
- * Confluent (and therefore Karapace) clients instead use the message indexes array. These
- * subclasses keep Apicurio's registry/cache plumbing but replace that small part of the payload.
+ * Karapace clients instead use the message indexes array. These subclasses keep Apicurio's
+ * registry/cache plumbing but replace that small part of the payload.
  */
-final class ConfluentProtobufSerde {
+final class KarapaceProtobufSerde {
 
-    private ConfluentProtobufSerde() {
+    private KarapaceProtobufSerde() {
     }
 
     static KafkaSerializer<ProtobufSchema, Message> serializer(
             SchemaResolver<ProtobufSchema, Message> schemaResolver) {
-        return new ConfluentKafkaSerializer(schemaResolver);
+        return new KarapaceKafkaSerializer(schemaResolver);
     }
 
     static KafkaDeserializer<ProtobufSchema, Message> deserializer(
             SchemaResolver<ProtobufSchema, Message> schemaResolver) {
-        return new ConfluentKafkaDeserializer(schemaResolver);
+        return new KarapaceKafkaDeserializer(schemaResolver);
     }
 
-    private static final class ConfluentKafkaSerializer extends KafkaSerializer<ProtobufSchema, Message> {
-        private ConfluentKafkaSerializer(SchemaResolver<ProtobufSchema, Message> schemaResolver) {
-            super(new ConfluentSerializer(schemaResolver));
+    private static final class KarapaceKafkaSerializer extends KafkaSerializer<ProtobufSchema, Message> {
+        private KarapaceKafkaSerializer(SchemaResolver<ProtobufSchema, Message> schemaResolver) {
+            super(new KarapaceSerializer(schemaResolver));
         }
     }
 
-    private static final class ConfluentKafkaDeserializer extends KafkaDeserializer<ProtobufSchema, Message> {
-        private ConfluentKafkaDeserializer(SchemaResolver<ProtobufSchema, Message> schemaResolver) {
-            super(new ConfluentDeserializer(schemaResolver));
+    private static final class KarapaceKafkaDeserializer extends KafkaDeserializer<ProtobufSchema, Message> {
+        private KarapaceKafkaDeserializer(SchemaResolver<ProtobufSchema, Message> schemaResolver) {
+            super(new KarapaceDeserializer(schemaResolver));
         }
     }
 
-    private static final class ConfluentSerializer extends ProtobufSerializer<Message> {
-        private ConfluentSerializer(SchemaResolver<ProtobufSchema, Message> schemaResolver) {
+    private static final class KarapaceSerializer extends ProtobufSerializer<Message> {
+        private KarapaceSerializer(SchemaResolver<ProtobufSchema, Message> schemaResolver) {
             super(schemaResolver);
         }
 
@@ -94,8 +94,8 @@ final class ConfluentProtobufSerde {
         }
     }
 
-    private static final class ConfluentDeserializer extends ProtobufDeserializer<Message> {
-        private ConfluentDeserializer(SchemaResolver<ProtobufSchema, Message> schemaResolver) {
+    private static final class KarapaceDeserializer extends ProtobufDeserializer<Message> {
+        private KarapaceDeserializer(SchemaResolver<ProtobufSchema, Message> schemaResolver) {
             super(schemaResolver);
         }
 

@@ -1,8 +1,8 @@
 # Aiven Kafka Connect Protobuf converter
 
 A Kafka Connect `Converter` for Protobuf that talks to Karapace through the
-Confluent-compatible Schema Registry REST API and writes the Confluent Protobuf
-wire format.
+Karapace Schema Registry REST API and writes the Protobuf wire format used by Karapace.
+Karapace is the only supported registry.
 
 Status: initial version supporting a minimal use case (see Scope and roadmap
 below). The project targets Java 17; run `mvn clean package` (or `mvn clean
@@ -31,8 +31,7 @@ top-level message". The converter writes an explicit `0` index for that case
 and reads both forms.
 
 The converter deliberately does not write any Apicurio-specific Kafka headers
-or type references; those would not be understood by Confluent/Karapace
-clients.
+or type references; those would not be understood by Karapace clients.
 
 ## Configuration
 
@@ -44,8 +43,8 @@ io.aiven.kafka.connect.protobuf.ProtobufConverter
 
 | Key | Required | Default | Description |
 | --- | --- | --- | --- |
-| `schema.registry.url` | yes | – | Comma-separated Karapace / Schema Registry URLs |
-| `basic.auth.credentials.source` | no | – | Confluent credential source; use `USER_INFO` for basic auth |
+| `schema.registry.url` | yes | – | Comma-separated Karapace Schema Registry URLs |
+| `basic.auth.credentials.source` | no | – | Credential source; use `USER_INFO` for basic auth |
 | `basic.auth.user.info` | no | – | `username:password` for `USER_INFO` |
 | `auto.register.schemas` | no | `true` | Register on write; when `false`, look up the schema instead |
 
@@ -62,8 +61,8 @@ The prefixed form wins when both are present. Example:
 ```
 
 Subjects follow `TopicNameStrategy`: `<topic>-key` and `<topic>-value`.
-Confluent client properties such as timeouts, proxy, and auth settings are
-forwarded to the REST client.
+Client properties such as timeouts, proxy, and auth settings are forwarded to
+the REST client.
 
 ## Design
 
@@ -72,15 +71,15 @@ but never calls an Apicurio registry:
 
 - `ProtobufConverter` – Kafka Connect `Converter` entry point.
 - `ConverterConfig` – normalises plain and `key.converter.` / `value.converter.`
-  settings and forces the Confluent wire-format options.
-- `ConfluentRegistryClient` – thin adapter over Confluent's Apache-2.0
+  settings and forces the wire-format options required by Karapace.
+- `KarapaceRegistryClient` – thin adapter over Confluent's Apache-2.0
   `RestService` (`POST /subjects/.../versions`, `POST /subjects/...`,
   `GET /schemas/ids/{id}`).
-- `ConfluentSchemaResolver` – Apicurio `SchemaResolver` that registers/looks up
+- `KarapaceSchemaResolver` – Apicurio `SchemaResolver` that registers/looks up
   schemas by subject and resolves schemas by global id, with caches.
-- `ConfluentProtobufSerde` – subclasses Apicurio's Protobuf serializer and
-  deserializer to replace Apicurio's type-reference preamble with Confluent
-  message indexes.
+- `KarapaceProtobufSerde` – subclasses Apicurio's Protobuf serializer and
+  deserializer to replace Apicurio's type-reference preamble with the message
+  indexes used by Karapace.
 - `MessageIndexes` – reads/writes the varint index array and selects a
   descriptor from it.
 - `ProtobufData` (Apicurio) – maps Connect `Struct`/`Schema` values to and from
@@ -94,11 +93,11 @@ converter, serializer, or Protobuf provider is on the classpath.
 ## Tests
 
 `src/test/java/.../ProtobufConverterTest.java` uses an in-JVM
-`MockWebServer` that implements the small subset of the Confluent Registry API
-used here. It verifies:
+`MockWebServer` that implements the small subset of the Karapace Schema Registry
+REST API used here. It verifies:
 
 - magic byte, schema id and message indexes;
-- hand-written Confluent payloads with an omitted index array;
+- hand-written wire-format payloads with an omitted index array;
 - Connect `Struct` round-trip including optional fields;
 - `-key` / `-value` subject naming;
 - prefixed basic-auth credentials reaching the HTTP request;
@@ -132,5 +131,5 @@ facade or the wire-format layer.
 - **Clean room.** Do not read, copy or port Confluent's converter or
   serializer source (Confluent Community License). Work from public docs of
   the wire format and the Schema Registry REST API only.
-- Code adapted from Apicurio Registry (Apache 2.0) keeps its licence header
+- Code informed by Apicurio Registry (Apache 2.0) keeps its licence header
   and is listed in `NOTICE`.

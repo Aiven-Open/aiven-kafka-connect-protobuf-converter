@@ -43,16 +43,16 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Apicurio {@link SchemaResolver} backed by the Confluent-compatible Schema Registry API.
+ * Apicurio {@link SchemaResolver} backed by the Karapace Schema Registry API.
  *
  * <p>On writes the schema is derived from the Protobuf message produced from the Connect schema,
  * then registered (or looked up) under {@code <topic>-key} / {@code <topic>-value}. On reads the
  * global id embedded in the payload is used to fetch the schema. Apicurio's serde classes only
  * see a normal {@link SchemaLookupResult}, so no Apicurio registry client is involved.
  */
-final class ConfluentSchemaResolver implements SchemaResolver<ProtobufSchema, Message> {
+final class KarapaceSchemaResolver implements SchemaResolver<ProtobufSchema, Message> {
 
-    private final ConfluentRegistryClient client;
+    private final KarapaceRegistryClient client;
     private final boolean autoRegister;
     private final Map<String, SchemaLookupResult<ProtobufSchema>> bySubjectAndSchema =
             new ConcurrentHashMap<>();
@@ -61,7 +61,7 @@ final class ConfluentSchemaResolver implements SchemaResolver<ProtobufSchema, Me
 
     private volatile SchemaParser<ProtobufSchema, Message> schemaParser = new ProtobufSchemaParser<>();
 
-    ConfluentSchemaResolver(ConfluentRegistryClient client, boolean autoRegister) {
+    KarapaceSchemaResolver(KarapaceRegistryClient client, boolean autoRegister) {
         this.client = client;
         this.autoRegister = autoRegister;
     }
@@ -75,7 +75,7 @@ final class ConfluentSchemaResolver implements SchemaResolver<ProtobufSchema, Me
 
     @Override
     public void setClientFacade(RegistryClientFacade clientFacade) {
-        // Not used: this resolver talks to the Confluent-compatible API directly.
+        // Not used: this resolver talks to the Karapace Schema Registry API directly.
     }
 
     @Override
@@ -97,7 +97,7 @@ final class ConfluentSchemaResolver implements SchemaResolver<ProtobufSchema, Me
     @Override
     public SchemaLookupResult<ProtobufSchema> resolveSchema(Record<Message> data) {
         if (!(data.metadata() instanceof SerdeMetadata metadata)) {
-            throw new ConnectException("Confluent Protobuf converter requires Kafka record metadata");
+            throw new ConnectException("Karapace Protobuf converter requires Kafka record metadata");
         }
 
         final ParsedSchema<ProtobufSchema> parsedSchema = schemaParser.getSchemaFromData(data);

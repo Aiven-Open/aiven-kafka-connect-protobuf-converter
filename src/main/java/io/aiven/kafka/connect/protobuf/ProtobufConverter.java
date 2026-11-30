@@ -31,9 +31,9 @@ import java.io.IOException;
 import java.util.Map;
 
 /**
- * Kafka Connect converter for Protobuf using a Confluent-compatible Schema Registry.
+ * Kafka Connect converter for Protobuf using the Karapace Schema Registry API.
  *
- * <p>The value written to Kafka follows the Confluent Protobuf wire format:
+ * <p>The value written to Kafka follows the Protobuf wire format used by Karapace:
  * {@code 0x00 | 4-byte schema id | message indexes | protobuf payload}.
  */
 public class ProtobufConverter implements Converter, Closeable {
@@ -42,17 +42,17 @@ public class ProtobufConverter implements Converter, Closeable {
 
     private KafkaSerializer<ProtobufSchema, Message> serializer;
     private KafkaDeserializer<ProtobufSchema, Message> deserializer;
-    private ConfluentSchemaResolver schemaResolver;
+    private KarapaceSchemaResolver schemaResolver;
 
     @Override
     public void configure(Map<String, ?> configs, boolean isKey) {
         close();
 
         final ConverterConfig config = ConverterConfig.of(configs, isKey);
-        final ConfluentRegistryClient client = new ConfluentRegistryClient(config);
-        schemaResolver = new ConfluentSchemaResolver(client, config.autoRegisterSchemas());
-        serializer = ConfluentProtobufSerde.serializer(schemaResolver);
-        deserializer = ConfluentProtobufSerde.deserializer(schemaResolver);
+        final KarapaceRegistryClient client = new KarapaceRegistryClient(config);
+        schemaResolver = new KarapaceSchemaResolver(client, config.autoRegisterSchemas());
+        serializer = KarapaceProtobufSerde.serializer(schemaResolver);
+        deserializer = KarapaceProtobufSerde.deserializer(schemaResolver);
 
         // KafkaSerializer/BaseSerde may add keys to this map, so give each side its own copy.
         serializer.configure(new java.util.HashMap<>(config.serdeConfigs()), isKey);
@@ -73,7 +73,7 @@ public class ProtobufConverter implements Converter, Closeable {
 
     @Override
     public byte[] fromConnectData(String topic, Headers headers, Schema schema, Object value) {
-        // Confluent's wire format does not use Kafka headers. Deliberately ignore them so that
+        // The Protobuf wire format used by Karapace does not use Kafka headers. Deliberately ignore them so that
         // Apicurio's header handler does not add Apicurio-specific message-type metadata.
         return fromConnectData(topic, schema, value);
     }
