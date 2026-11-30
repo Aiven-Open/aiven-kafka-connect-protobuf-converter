@@ -18,7 +18,7 @@
     <!-- Apache-2.0 licensed client (see client/LICENSE in confluentinc/schema-registry). -->
     <confluent.version>8.0.0</confluent.version>
     <!-- Compile-time only: the Connect runtime provides these. -->
-    <kafka.version>3.9.2</kafka.version>
+    <kafka.version>4.4.0</kafka.version>
     <junit.version>6.1.3</junit.version>
     <!-- Align transitive versions from Apicurio and Confluent; older core breaks newer databind. -->
     <jackson.version>2.23.0</jackson.version>
