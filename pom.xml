@@ -149,6 +149,22 @@
         <version>3.5.2</version>
       </plugin>
 
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>3.4.2</version>
+        <configuration>
+          <archive>
+            <manifestEntries>
+              <Bundle-Name>aiven-kafka-connect-protobuf-converter</Bundle-Name>
+              <Bundle-DocURL>https://github.com/Aiven-Open/aiven-kafka-connect-protobuf-converter</Bundle-DocURL>
+              <Author>Aiven</Author>
+              <Bundle-License>https://www.apache.org/licenses/LICENSE-2.0</Bundle-License>
+            </manifestEntries>
+          </archive>
+        </configuration>
+      </plugin>
+
       <!-- Produces a Kafka Connect plugin ZIP with all runtime dependencies. -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
