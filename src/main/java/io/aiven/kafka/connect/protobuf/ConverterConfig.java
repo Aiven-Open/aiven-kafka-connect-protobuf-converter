@@ -77,32 +77,7 @@ public final class ConverterConfig extends AbstractConfig {
    * @return the converter ConfigDef
    */
   public static ConfigDef configDef() {
-    return new ConfigDef()
-        .define(
-            SCHEMA_REGISTRY_URL,
-            ConfigDef.Type.STRING,
-            ConfigDef.NO_DEFAULT_VALUE,
-            ConfigDef.Importance.HIGH,
-            "Karapace Schema Registry base URL, for example https://host:port.")
-        .define(
-            AUTO_REGISTER_SCHEMAS,
-            ConfigDef.Type.BOOLEAN,
-            true,
-            ConfigDef.Importance.MEDIUM,
-            "Whether to register schemas automatically when serializing data.")
-        .define(
-            BASIC_AUTH_CREDENTIALS_SOURCE,
-            ConfigDef.Type.STRING,
-            null,
-            ConfigDef.Importance.MEDIUM,
-            "Source of basic authentication credentials for Karapace Schema Registry, for example USER_INFO.")
-        .define(
-            BASIC_AUTH_USER_INFO,
-            ConfigDef.Type.PASSWORD,
-            null,
-            ConfigDef.Importance.MEDIUM,
-            "Basic authentication credentials in the form username:password. "
-                + "Used when basic.auth.credentials.source is set to USER_INFO.");
+    return new ProtobufConfigDef();
   }
 
   static ConverterConfig of(Map<String, ?> configs, boolean isKey) {
