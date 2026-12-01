@@ -17,6 +17,8 @@ package io.aiven.kafka.connect.protobuf;
 
 import java.util.HashMap;
 import java.util.Map;
+import org.apache.kafka.common.config.AbstractConfig;
+import org.apache.kafka.common.config.ConfigDef;
 import org.apache.kafka.common.config.ConfigException;
 
 /**
@@ -28,12 +30,19 @@ import org.apache.kafka.common.config.ConfigException;
  * key.converter.*} or {@code value.converter.*}. Both forms are accepted here, with the
  * role-specific (prefixed) form taking precedence.
  */
-final class ConverterConfig {
+public final class ConverterConfig extends AbstractConfig {
 
-  static final String SCHEMA_REGISTRY_URL = "schema.registry.url";
-  static final String BASIC_AUTH_CREDENTIALS_SOURCE = "basic.auth.credentials.source";
-  static final String BASIC_AUTH_USER_INFO = "basic.auth.user.info";
-  static final String AUTO_REGISTER_SCHEMAS = "auto.register.schemas";
+  /** Configuration key for the Karapace Schema Registry base URL. */
+  public static final String SCHEMA_REGISTRY_URL = "schema.registry.url";
+
+  /** Configuration key for the source of basic authentication credentials. */
+  public static final String BASIC_AUTH_CREDENTIALS_SOURCE = "basic.auth.credentials.source";
+
+  /** Configuration key for basic authentication credentials in the form username:password. */
+  public static final String BASIC_AUTH_USER_INFO = "basic.auth.user.info";
+
+  /** Configuration key controlling whether schemas are registered automatically. */
+  public static final String AUTO_REGISTER_SCHEMAS = "auto.register.schemas";
 
   private static final String USE_ID = "apicurio.registry.use-id";
   private static final String SEND_TYPE_REF = "apicurio.registry.serde.send-type-ref";
@@ -42,6 +51,8 @@ final class ConverterConfig {
   private static final String READ_INDEXES = "apicurio.registry.serde.read-indexes";
   private static final String VALIDATION_ENABLED = "apicurio.registry.serde.validation-enabled";
   private static final String IS_KEY = "apicurio.registry.is-key";
+
+  private static final ConfigDef CONFIG_DEF = configDef();
 
   private final String schemaRegistryUrl;
   private final boolean autoRegisterSchemas;
@@ -53,10 +64,45 @@ final class ConverterConfig {
       boolean autoRegisterSchemas,
       Map<String, Object> clientConfigs,
       Map<String, Object> serdeConfigs) {
+    super(CONFIG_DEF, serdeConfigs, false);
     this.schemaRegistryUrl = schemaRegistryUrl;
     this.autoRegisterSchemas = autoRegisterSchemas;
     this.clientConfigs = clientConfigs;
     this.serdeConfigs = serdeConfigs;
+  }
+
+  /**
+   * Returns the public configuration definition for this converter.
+   *
+   * @return the converter ConfigDef
+   */
+  public static ConfigDef configDef() {
+    return new ConfigDef()
+        .define(
+            SCHEMA_REGISTRY_URL,
+            ConfigDef.Type.STRING,
+            ConfigDef.NO_DEFAULT_VALUE,
+            ConfigDef.Importance.HIGH,
+            "Karapace Schema Registry base URL, for example https://host:port.")
+        .define(
+            AUTO_REGISTER_SCHEMAS,
+            ConfigDef.Type.BOOLEAN,
+            true,
+            ConfigDef.Importance.MEDIUM,
+            "Whether to register schemas automatically when serializing data.")
+        .define(
+            BASIC_AUTH_CREDENTIALS_SOURCE,
+            ConfigDef.Type.STRING,
+            null,
+            ConfigDef.Importance.MEDIUM,
+            "Source of basic authentication credentials for Karapace Schema Registry, for example USER_INFO.")
+        .define(
+            BASIC_AUTH_USER_INFO,
+            ConfigDef.Type.PASSWORD,
+            null,
+            ConfigDef.Importance.MEDIUM,
+            "Basic authentication credentials in the form username:password. "
+                + "Used when basic.auth.credentials.source is set to USER_INFO.");
   }
 
   static ConverterConfig of(Map<String, ?> configs, boolean isKey) {
@@ -79,8 +125,11 @@ final class ConverterConfig {
           }
         });
 
-    final Object urlValue = normalised.get(SCHEMA_REGISTRY_URL);
-    if (urlValue == null || String.valueOf(urlValue).isBlank()) {
+    // Validate and parse the public configuration keys via ConfigDef.
+    final AbstractConfig parsed = new AbstractConfig(CONFIG_DEF, normalised, false);
+
+    final String schemaRegistryUrl = parsed.getString(SCHEMA_REGISTRY_URL);
+    if (schemaRegistryUrl == null || schemaRegistryUrl.isBlank()) {
       throw new ConfigException(
           "Missing required configuration: "
               + SCHEMA_REGISTRY_URL
@@ -107,12 +156,9 @@ final class ConverterConfig {
     serdeConfigs.put(VALIDATION_ENABLED, "false");
     serdeConfigs.put(IS_KEY, isKey);
 
-    boolean autoRegister =
-        Boolean.parseBoolean(
-            String.valueOf(normalised.getOrDefault(AUTO_REGISTER_SCHEMAS, "true")));
+    final boolean autoRegister = parsed.getBoolean(AUTO_REGISTER_SCHEMAS);
 
-    return new ConverterConfig(
-        String.valueOf(urlValue).trim(), autoRegister, clientConfigs, serdeConfigs);
+    return new ConverterConfig(schemaRegistryUrl.trim(), autoRegister, clientConfigs, serdeConfigs);
   }
 
   private static void asString(Map<String, Object> configs, String key) {

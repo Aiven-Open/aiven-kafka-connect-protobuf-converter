@@ -112,6 +112,11 @@ public class ProtobufConverter implements Converter, Closeable {
     return toConnectData(topic, value);
   }
 
+  /** Returns the public configuration definition for this converter. */
+  public org.apache.kafka.common.config.ConfigDef config() {
+    return ConverterConfig.configDef();
+  }
+
   /**
    * Gives an unqualified Connect schema name a Protobuf namespace derived from the record side.
    *
