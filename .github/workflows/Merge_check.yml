@@ -89,7 +89,7 @@ jobs:
 
       - name: Build site
         if: ${{ matrix.java != 17 }}
-        run: mvn -e -B -V -ntp site site:stage
+        run: mvn -e -B -V -ntp site
 
 
 # only run Publish if all builds completed
@@ -157,12 +157,12 @@ jobs:
           cache: 'maven'
 
       - name: Build site
-        run: mvn -e -B -V -ntp site site:stage
+        run: mvn -e -B -V -ntp site
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./target/staging
+          path: ./target/site
 
   # Deployment site
   deploy:

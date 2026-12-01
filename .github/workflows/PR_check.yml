@@ -82,7 +82,7 @@ jobs:
 
       - name: Build site
         if: ${{ matrix.java != 17 }}
-        run: mvn -e -B -V -ntp site site:stage
+        run: mvn -e -B -V -ntp site
 
       - name: "Upload build failure reports"
         uses: actions/upload-artifact@v4

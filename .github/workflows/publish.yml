@@ -23,6 +23,8 @@ name: Publish
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
 
 # Disallow concurrent runs for the same PR by cancelling in-progress runs
 # when new commits are pushed
