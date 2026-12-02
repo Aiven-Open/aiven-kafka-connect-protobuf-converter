@@ -20,7 +20,10 @@
 ${project.name}
 ======================
 
-This project provides a Kafka Connect Converter for Protobuf that reads and writes the Protobuf wire format used by [Karapace Schema Registry](https://github.com/Aiven-Open/karapace/). This is an open source project and we welcome participation from all parties.  Read the "Getting Involved" section if you are interested in contributing.
+This project provides a Kafka Connect Converter that allows [Protobuf](https://protobuf.dev/) data to be serialized into and out of Apache Kafka connectors.
+It uses the [wire format](./design.html#Wire_format) used by the  [Karapace Schema Registry](https://github.com/Aiven-Open/karapace/).
+
+This is an open source project and we welcome participation from all parties.  Please read the [Contributing](./contributing.html) and [Code of Conduct](./CODE_OF_CONDUCT.html) sections if you are interested in contributing.
 
 Overview
 -------
@@ -34,6 +37,12 @@ Overview
 
 ${project.name} provides a converter that allows protobuf data to be serialized into and out of Apache Kafka connectors.
 
+
+## Kafka Connect plugin bundle
+
+In addition to the aiven-kafka-connect-protobuf-converter-${project.properties.latestRelease}.jar found in Maven Central there
+is a plugin bundle named  aiven-kafka-connect-protobuf-converter-${project.properties.latestRelease}.zip in the [GitHub releases](https://github.com/Aiven-Open/aiven-kafka-connect-protobuf-converter/releases)
+this contains all the dependencies along with the aiven-kafka-connect-protobuf-converter-${project.properties.latestRelease}.jar.
 
 Build
 ----------

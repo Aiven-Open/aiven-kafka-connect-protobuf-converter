@@ -16,21 +16,46 @@
 
     SPDX-License-Identifier: Apache-2.0
 -->
-# Welcome!
+Welcome!
+========
 
-Contributions are very welcome on the ${project.name}. When contributing please keep this in mind:
+Thank you for your interest in contributing to ${project.name}. Whether it's a bug report, new feature, correction, or additional
+documentation, we greatly value feedback and contributions from our community.
+
+When contributing please keep these points in mind:
 
 - Open an issue to discuss new bigger features.
 - Write code consistent with the project style and make sure the tests are passing.
 - Stay in touch with us if we have follow up questions or requests for further changes.
 
-# Development
+Code of Conduct
+---------------
+
+This project has adopted the [Contributor Covenant Code of Conduct](./CODE_OF_CONDUCT.html).
+For more information see the [Code of Conduct FAQ](https://www.contributor-covenant.org/faq/).
+
+
+Security issue notifications
+----------------------------
+
+If you discover a potential security issue in this project we ask that you report it according to [Security Policy](./SECURITY.html). Please do **not** create a public github issue.
+
+
+Development
+===========
 
 The source for this project is found in GitHub at ${project.url}.
 
 The project is developed using Maven and builds under Java ${context.get("jdk.version")}.
 
-All code must include an Apache license header.  Any header that passes the [Apache RAT](https://creadur.apache.org/rat/) tests is acceptable.  The RAT check is automatically run during build.  We recommend the following text block for licenses.
+Licensing
+---------
+
+${project.name} is an open source product released under the [Apache 2.0 license](https://www.apache.org/licenses/LICENSE-2.0).
+The Apache 2.0 license allows you to freely use, modify, distribute, and sell your own products that include Apache 2.0 licensed software.
+
+All code must include an Apache license header.  Any header that passes the [Apache RAT](https://creadur.apache.org/rat/) tests is acceptable.  The RAT check is automatically run during build.
+We recommend the following text block for licenses.
 
 ```java
 /*
@@ -52,7 +77,29 @@ All code must include an Apache license header.  Any header that passes the [Apa
  */
 ```
 
-## Local Environment
+Clean Room Requirement
+----------------------
+
+Do not read, copy or port any converter or serializer source that is not under an open source license as
+specified by the [Open Software Initiative](https://opensource.org/licenses).
+
+Work from public docs of the [wire format](./design.html#Wire_format) and the Schema Registry REST API are acceptable.
+
+Code informed by Apicurio Registry (Apache 2.0) keeps its licence header and is listed in the [NOTICE](https://github.com/Aiven-Open/aiven-kafka-connect-protobuf-converter/blob/main/NOTICE) file.
+
+${esc.hash}${esc.hash}${esc.hash} Developer Certificate of Origin
+
+We respect intellectual property rights of others and we want to make sure all incoming contributions are correctly attributed and licensed. A Developer Certificate of Origin (DCO) is a lightweight mechanism to do that.
+
+So we require by making a contribution every contributor certifies that:
+```
+The contribution was created in whole or in part by me and I have the right to submit it under the open source license
+indicated in the file
+```
+
+
+Local Environment
+-----------------
 
 To setup a local development environment clone the GitHub repository and execute the maven install option
 
@@ -62,29 +109,95 @@ cd aiven-kafka-connect-protobuf-converter
 mvn install
 ```
 
-## Tests
+
+Kafka Connect plugin bundle
+---------------------------
+
+`mvn clean package` also creates the jar and a deployable plugin archive:
+
+```
+target/aiven-kafka-connect-protobuf-converter-${project.version}.zip
+```
+
+
+Tests
+-----
 
 Tests must be included for any new features.
 
+`src/test/java/.../ProtobufConverterTest.java` uses an in-JVM
+`MockWebServer` that implements the small subset of the Karapace Schema Registry
+REST API used here. It verifies:
+
+- magic byte, schema id and message indexes;
+- hand-written wire-format payloads with an omitted index array;
+- Connect `Struct` round-trip including optional fields;
+- `-key` / `-value` subject naming;
+- prefixed basic-auth credentials reaching the HTTP request;
+- `auto.register.schemas=false` using schema lookup;
+- tombstones, empty payloads and bad magic bytes;
+- missing URL validation.
+
+The suite runs entirely in-JVM; no external registry is required.
+
 Please ensure that any code passes `mvn clean verify` before submitting it.
 
-
-## Static checking and Linting
+Static checking and Linting
+---------------------------
 
 The system will automatically format code to the standard Google style.
 
 
-## Manual testing
+Manual testing
+--------------
 
 We have no manual testing at this time.
 
+Reporting Bugs/Feature Requests
+===============================
 
-# Opening a PR
+We welcome you to use the GitHub issue tracker to report bugs or suggest features.
 
-- Commit messages should describe the changes, not the filenames. Win our admiration by following
-  the [excellent advice from Chris Beams](https://chris.beams.io/posts/git-commit/) when composing
-  commit messages.
-- Choose a meaningful title for your pull request.
-- The pull request description should focus on what changed and why.
-- Check that the tests pass (and add test coverage for your changes if appropriate).
-- Verify that `mvn clean verify` passes.
+Security issue notifications
+----------------------------
+
+If you discover a potential security issue in this project we ask that you report it according to [Security Policy](./SECURITY.html). Please do **not** create a public github issue.
+
+Regular issue notifications
+---------------------------
+
+When filing an issue, please check existing open, or recently closed, issues to make sure somebody else hasn't already
+reported the issue. Please try to include as much information as you can. Details like these are incredibly useful:
+
+* A reproducible test case or series of steps
+* The version of our code being used
+* Any modifications you've made relevant to the bug
+* Anything unusual about your environment or deployment
+
+Contributing via Pull Requests
+==============================
+
+Contributions via pull requests are much appreciated. Before sending us a pull request, please ensure that:
+
+1. You are working against the latest source on the *main* branch.
+2. You check existing open, and recently merged, pull requests to make sure someone else hasn't addressed the problem already.
+3. You open an issue to discuss any significant work - we would hate for your time to be wasted.
+
+To send us a pull request, please:
+
+1. Fork the repository.
+2. Modify the source; please focus on the specific change you are contributing. If you also reformat all the code, it will be hard for us to focus on your change.
+3. Ensure local tests pass and add test coverage for your changes if appropriate.
+4. Verify that `mvn clean verify` passes.
+5. Commit to your fork using clear commit messages that describe the changes, not the filenames. Win our admiration by following
+   the [excellent advice from Chris Beams](https://chris.beams.io/posts/git-commit/) when composing
+   commit messages.
+6. Be compliant with our formatting style by running `mvn spotless:apply`
+7. Send us a pull request with a meaningful title. Be sure to answer any default questions in the pull request interface.
+8. The pull request description should focus on what changed and why.
+9. Pay attention to any automated CI failures reported in the pull request, and stay involved in the conversation.
+10. Before merging, clean up the commit history for the PR. Each commit should be self-contained with an informative message, since each commit will be added to the history for this project.
+
+GitHub provides additional document on [forking a repository](https://help.github.com/articles/fork-a-repo/) and
+[creating a pull request](https://help.github.com/articles/creating-a-pull-request/).
+

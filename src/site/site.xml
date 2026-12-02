@@ -67,6 +67,7 @@
         <menu name="Getting Involved" inherit="bottom" inheritAsRef="true">
             <item name="Code of Conduct" href="./CODE_OF_CONDUCT.html" />
             <item name="Contributing" href="./contributing.html" />
+            <item name="Design" href="./design.html" />
             <item name="Security Policy" href="./SECURITY.html" />
         </menu>
 
