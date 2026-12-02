@@ -20,7 +20,7 @@
 ${project.name}
 ======================
 
-This project provides a source connector that will read AMQP **queue** data and send it to Kafka.  This is an open source project and we welcome participation from all parties.  Read the "Getting Involved" section if you are interested in contributing.
+This project provides a Kafka Connect Converter for Protobuf that reads and writes the Protobuf wire format used by [Karapace Schema Registry](https://github.com/Aiven-Open/karapace/). This is an open source project and we welcome participation from all parties.  Read the "Getting Involved" section if you are interested in contributing.
 
 Overview
 -------
@@ -34,7 +34,6 @@ Overview
 
 ${project.name} provides a converter that allows protobuf data to be serialized into and out of Apache Kafka connectors.
 
-Please see the source connector module for more detail.
 
 Build
 ----------
@@ -54,5 +53,5 @@ Please note that the project explicitly does not require a CLA (Contributor Lice
 Contact
 -------
 
-Bug reports and patches are very welcome, please post them as GitHub issues and pull requests at https://github.com/Aiven-Open/amqp-connector-for-apache-kafka .
+Bug reports and patches are very welcome, please post them as GitHub issues and pull requests at https://github.com/Aiven-Open/aiven-kafka-connect-protobuf-converter .
 To report any possible vulnerabilities or other serious issues please see our [security policy](SECURITY.html).

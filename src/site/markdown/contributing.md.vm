@@ -58,7 +58,7 @@ To setup a local development environment clone the GitHub repository and execute
 
 ```
 git clone ${project.url}.git
-cd amqp-connector-for-apache-kafka
+cd aiven-kafka-connect-protobuf-converter
 mvn install
 ```
 

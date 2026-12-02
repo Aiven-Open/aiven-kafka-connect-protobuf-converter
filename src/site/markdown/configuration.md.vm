@@ -17,14 +17,13 @@
     SPDX-License-Identifier: Apache-2.0
 -->
 
-Source Connector Configuration
+Converter Configuration
 ==============================
 
-The AMQP source connector reads AMQP messages from a queue and writes them to Kafka.  It formats the messages as described in the [architecture documentation](./architecture.html).
+The Kafka Connect Converter for Protobuf reads and writes the Protobuf wire format used by [Karapace Schema Registry](https://github.com/Aiven-Open/karapace/).
 
-**NOTE:** The Key and Value sent to Kafka are Strings. Only the String converter is supported for the Key and either the JSON converter or the String converter are supported for the value.  All other converters are not supported.
 
-**NOTE:** At this time ${project.name} only supports queue type messages. This means that the messages will be distributed across all the tasks.  In effect the maximum number of Kafka Connect tasks becomes the number of simultaneous messages that can be processed.
+**NOTE:** At this time ${project.name} only supports message conversion from/to Kafka Connect schema using  `TopicNameStrategy`. Schema references/imports are not yet supported.
 
 Configuration
 ------------
