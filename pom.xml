@@ -14,8 +14,41 @@
   <version>0.1.0-SNAPSHOT</version>
   <packaging>jar</packaging>
   <name>Aiven Kafka Connect Protobuf converter</name>
+  <description>A Kafka Connect Converter for Protobuf that talks to Karapace through the Karapace Schema Registry REST API and writes the Protobuf wire format used by Karapace. Karapace is the only supported registry.</description>
+  <url>https://github.com/Aiven-Open/aiven-kafka-connect-protobuf-converter</url>
+
+  <scm>
+    <connection>scm:git:git://github.com/Aiven-Open/aiven-kafka-connect-protobuf-converter</connection>
+    <developerConnection>scm:git:git@github.com:Aiven-Open/aiven-kafka-connect-protobuf-converter.git</developerConnection>
+    <tag>HEAD</tag>
+    <url>https://github.com/Aiven-Open/aiven-kafka-connect-protobuf-converter</url>
+  </scm>
+
+  <licenses>
+    <license>
+      <name>The Apache License, Version 2.0</name>
+      <url>http://www.apache.org/licenses/LICENSE-2.0.txt</url>
+    </license>
+  </licenses>
+
+  <developers>
+    <developer>
+      <name>Claude Warren</name>
+      <email>claude.warren@aiven.io</email>
+      <organization>Aiven, Oy.</organization>
+      <organizationUrl>https://aiven.io</organizationUrl>
+    </developer>
+    <developer>
+      <name>Julien Clarysse</name>
+      <email>julien.clarysse@aiven.io</email>
+      <organization>Aiven, Oy.</organization>
+      <organizationUrl>https://aiven.io</organizationUrl>
+    </developer>
+  </developers>
 
   <properties>
+    <!-- the latest release,  used by the release scripts and site generation -->
+    <latestRelease>None</latestRelease>
     <apicurio.version>3.3.6</apicurio.version>
     <!-- Apache-2.0 licensed client (see client/LICENSE in confluentinc/schema-registry). -->
     <confluent.version>8.0.0</confluent.version>
@@ -24,6 +57,8 @@
     <junit.version>5.11.4</junit.version>
     <!-- Align transitive versions from Apicurio and Confluent; older core breaks newer databind. -->
     <jackson.version>2.18.3</jackson.version>
+    <doxia.version>2.1.0</doxia.version>
+    <aiven.kafka.config.version>0.3.0</aiven.kafka.config.version>
   </properties>
 
   <!-- Aiven Commons imports the Google Cloud BOM, which pins an older protobuf-java than the
@@ -176,7 +211,10 @@
           </archive>
         </configuration>
       </plugin>
-
+      <plugin>
+        <groupId>org.apache.rat</groupId>
+        <artifactId>apache-rat-plugin</artifactId>
+      </plugin>
       <!-- Produces a Kafka Connect plugin ZIP with all runtime dependencies. -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
@@ -197,6 +235,120 @@
           </execution>
         </executions>
       </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-resources-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>copy-markdown-resources</id>
+            <goals>
+              <goal>copy-resources</goal>
+            </goals>
+            <phase>pre-site</phase>
+            <configuration>
+              <resources>
+                <resource>
+                  <directory>.</directory>
+                  <includes>
+                    <include>*.md</include>
+                  </includes>
+                  <excludes>
+                    <exclude>README.md</exclude>
+                    <exclude>CONTRIBUTING.md</exclude>
+                  </excludes>
+                </resource>
+              </resources>
+              <outputDirectory>${project.build.directory}/generated-site/markdown</outputDirectory>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-site-plugin</artifactId>
+        <configuration>
+          <generateReports>true</generateReports>
+          <generateProjectInfo>true</generateProjectInfo>
+        </configuration>
+        <dependencies>
+          <dependency>
+            <groupId>org.apache.maven.doxia</groupId>
+            <artifactId>doxia-module-markdown</artifactId>
+            <version>${doxia.version}</version>
+          </dependency>
+          <dependency>
+            <groupId>org.apache.maven.doxia</groupId>
+            <artifactId>doxia-site-renderer</artifactId>
+            <version>${doxia.version}</version>
+          </dependency>
+          <dependency>
+            <groupId>io.aiven.commons</groupId>
+            <artifactId>kafka-config</artifactId>
+            <version>${aiven.kafka.config.version}</version>
+          </dependency>
+          <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>${project.artifactId}</artifactId>
+            <version>${project.version}</version>
+          </dependency>
+          <dependency>
+            <groupId>org.apache.kafka</groupId>
+            <artifactId>kafka-clients</artifactId>
+            <version>${kafka.version}</version>
+          </dependency>
+          <dependency>
+            <groupId>org.apache.kafka</groupId>
+            <artifactId>connect-api</artifactId>
+            <version>${kafka.version}</version>
+          </dependency>
+          <dependency>
+            <groupId>org.apache.kafka</groupId>
+            <artifactId>connect-runtime</artifactId>
+            <version>${kafka.version}</version>
+          </dependency>
+        </dependencies>
+      </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <profile>
+      <id>publish</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.sonatype.central</groupId>
+            <artifactId>central-publishing-maven-plugin</artifactId>
+            <extensions>true</extensions>
+            <configuration>
+              <publishingServerId>central</publishingServerId>
+              <ignorePublishedComponents>true</ignorePublishedComponents>
+            </configuration>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-enforcer-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>enforce-versions</id>
+                <goals>
+                  <goal>enforce</goal>
+                </goals>
+                <configuration>
+                  <rules>
+                    <requireReleaseDeps>
+                      <message>No Snapshots Allowed!</message>
+                    </requireReleaseDeps>
+                    <requireReleaseVersion>
+                      <message>No Snapshots Allowed!</message>
+                    </requireReleaseVersion>
+                  </rules>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>
