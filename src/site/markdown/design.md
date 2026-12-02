@@ -1,0 +1,62 @@
+<!--
+    Copyright 2026 Aiven Oy and project contributors
+
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied.  See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+    SPDX-License-Identifier: Apache-2.0
+-->
+
+## Design
+
+The implementation uses Apicurio's Apache-2.0 Protobuf serde and mapping code,
+but never calls an Apicurio registry:
+
+- `ProtobufConverter` – Kafka Connect `Converter` entry point.
+- `ConverterConfig` – normalises plain and `key.converter.` / `value.converter.`
+  settings and forces the wire-format options required by Karapace.
+- `KarapaceRegistryClient` – thin adapter over Confluent's Apache-2.0
+  `RestService` (`POST /subjects/.../versions`, `POST /subjects/...`,
+  `GET /schemas/ids/{id}`).
+- `KarapaceSchemaResolver` – Apicurio `SchemaResolver` that registers/looks up
+  schemas by subject and resolves schemas by global id, with caches.
+- `KarapaceProtobufSerde` – subclasses Apicurio's Protobuf serializer and
+  deserializer to replace Apicurio's type-reference preamble with the message
+  indexes used by Karapace.
+- `MessageIndexes` – reads/writes the varint index array and selects a
+  descriptor from it.
+- `ProtobufData` (Apicurio) – maps Connect `Struct`/`Schema` values to and from
+  `DynamicMessage`.
+
+Apicurio's HTTP adapters (Vert.x/Netty) and unused Avro/JSON converter jars are
+excluded from the dependency tree. Only the Apache-2.0 Confluent
+`kafka-schema-registry-client` is used; no Confluent Community License
+converter, serializer, or Protobuf provider is on the classpath.
+
+
+## Wire format
+
+Every non-null record is written as:
+
+```
+0x00 | 4-byte schema id (big endian) | message indexes | Protobuf payload
+```
+
+Message indexes are zig-zag varints: first the number of indexes, then one
+varint per index. The first index selects a top-level message in the schema;
+further indexes walk nested messages. An empty index array means "first
+top-level message". The converter writes an explicit `0` index for that case
+and reads both forms.
+
+The converter deliberately does not write any Apicurio-specific Kafka headers
+or type references; those would not be understood by Karapace clients.
