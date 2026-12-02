@@ -70,7 +70,8 @@
     <kafka.version>3.9.2</kafka.version>
     <junit.version>5.11.4</junit.version>
     <!-- Align transitive versions from Apicurio and Confluent; older core breaks newer databind. -->
-    <jackson.version>2.18.3</jackson.version>
+    <jackson.version>2.22.4</jackson.version>
+    <jackson.annotations.version>2.22</jackson.annotations.version>
     <doxia.version>2.1.0</doxia.version>
     <aiven.kafka.config.version>0.3.0</aiven.kafka.config.version>
   </properties>
@@ -172,7 +173,7 @@
     <dependency>
       <groupId>com.fasterxml.jackson.core</groupId>
       <artifactId>jackson-annotations</artifactId>
-      <version>${jackson.version}</version>
+      <version>${jackson.annotations.version}</version>
     </dependency>
 
     <dependency>
