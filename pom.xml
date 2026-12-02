@@ -9,7 +9,7 @@
     <relativePath/>
   </parent>
 
-  <groupId>io.aiven</groupId>
+  <groupId>io.aiven.kafka.connect</groupId>
   <artifactId>aiven-kafka-connect-protobuf-converter</artifactId>
   <version>0.1.0-SNAPSHOT</version>
   <packaging>jar</packaging>
