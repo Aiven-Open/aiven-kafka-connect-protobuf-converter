@@ -17,13 +17,6 @@
   <description>A Kafka Connect Converter for Protobuf that talks to Karapace through the Karapace Schema Registry REST API and writes the Protobuf wire format used by Karapace. Karapace is the only supported registry.</description>
   <url>https://github.com/Aiven-Open/aiven-kafka-connect-protobuf-converter</url>
 
-  <scm>
-    <connection>scm:git:git://github.com/Aiven-Open/aiven-kafka-connect-protobuf-converter</connection>
-    <developerConnection>scm:git:git@github.com:Aiven-Open/aiven-kafka-connect-protobuf-converter.git</developerConnection>
-    <tag>HEAD</tag>
-    <url>https://github.com/Aiven-Open/aiven-kafka-connect-protobuf-converter</url>
-  </scm>
-
   <licenses>
     <license>
       <name>The Apache License, Version 2.0</name>
@@ -45,6 +38,13 @@
       <organizationUrl>https://aiven.io</organizationUrl>
     </developer>
   </developers>
+
+  <scm>
+    <connection>scm:git:git://github.com/Aiven-Open/aiven-kafka-connect-protobuf-converter</connection>
+    <developerConnection>scm:git:git@github.com:Aiven-Open/aiven-kafka-connect-protobuf-converter.git</developerConnection>
+    <tag>HEAD</tag>
+    <url>https://github.com/Aiven-Open/aiven-kafka-connect-protobuf-converter</url>
+  </scm>
 
   <properties>
     <!-- the latest release,  used by the release scripts and site generation -->
