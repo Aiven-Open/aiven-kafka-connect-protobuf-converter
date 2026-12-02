@@ -117,6 +117,5 @@ jobs:
           files: | 
             target/*.jar
             target/*.zip
-            target/*.tar
 
 
