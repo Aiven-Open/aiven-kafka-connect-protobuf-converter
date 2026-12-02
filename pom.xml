@@ -46,6 +46,20 @@
     <url>https://github.com/Aiven-Open/aiven-kafka-connect-protobuf-converter</url>
   </scm>
 
+  <distributionManagement>
+    <snapshotRepository>
+      <id>central-snapshot</id>
+      <url>https://central.sonatype.com/repository/maven-snapshots/</url>
+    </snapshotRepository>
+    <site>
+      <id>staging</id>
+      <!--  For the URL to resolve to the default URL as described in the Apache Site Plugin documentation this URL
+            must be invalid. A ticket is open to resolve this issue. See https://github.com/apache/maven-site-plugin/issues/1140
+            -->
+      <url>invalid:url</url>
+    </site>
+  </distributionManagement>
+
   <properties>
     <!-- the latest release,  used by the release scripts and site generation -->
     <latestRelease>None</latestRelease>
