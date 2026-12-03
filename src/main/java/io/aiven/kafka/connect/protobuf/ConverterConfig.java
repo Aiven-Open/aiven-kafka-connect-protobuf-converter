@@ -32,7 +32,7 @@ import org.apache.kafka.common.config.ConfigException;
  */
 public final class ConverterConfig extends AbstractConfig {
 
-  /** Configuration key for the Karapace Schema Registry base URL. */
+  /** Configuration key for the Schema Registry base URL. */
   public static final String SCHEMA_REGISTRY_URL = "schema.registry.url";
 
   /** Configuration key for the source of basic authentication credentials. */
@@ -149,9 +149,9 @@ public final class ConverterConfig extends AbstractConfig {
     asString(clientConfigs, BASIC_AUTH_USER_INFO);
 
     final Map<String, Object> serdeConfigs = new HashMap<>(normalised);
-    // Force the Protobuf wire format used by Karapace: [0x00][4-byte id][message indexes][payload].
-    // Apicurio defaults include a length-delimited type reference, which Karapace readers
-    // do not understand.
+    // Force the schema-registry wire format: [0x00][4-byte id][message indexes][payload].
+    // Apicurio defaults include a length-delimited type reference, which readers of that format
+    // do not use.
     serdeConfigs.put(USE_ID, "globalId");
     serdeConfigs.put(SEND_TYPE_REF, "false");
     serdeConfigs.put(READ_TYPE_REF, "false");

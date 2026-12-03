@@ -18,9 +18,15 @@
 
 [![Main push checks](https://github.com/Aiven-Open/aiven-kafka-connect-protobuf-converter/actions/workflows/Merge_check.yml/badge.svg)](https://github.com/Aiven-Open/aiven-kafka-connect-protobuf-converter/actions/workflows/Merge_check.yml)
 
-A Kafka Connect `Converter` for Protobuf that talks to [Karapace](https://www.karapace.io/) through the
-Karapace Schema Registry REST API and writes the Protobuf wire format used by Karapace.
-Karapace is the only supported registry.
+A Kafka Connect `Converter` for Protobuf that uses [Karapace Schema Registry](https://www.karapace.io/)
+to register and resolve schemas. It writes Protobuf records in the schema-registry wire format.
+API-compatible registries may also work, but Karapace is the tested and supported reference for this project.
+
+## Compatibility
+
+- Karapace Schema Registry: reference registry, covered by the test suite and Aiven support.
+
+This converter is designed for Karapace and aligns in part with the behavior of other Protobuf converters, but it is not a drop-in replacement and full compatibility is not guaranteed.
 
 Complete documentation can be found on our documentation site: [https://aiven-open.github.io/aiven-kafka-connect-protobuf-converter/](https://aiven-open.github.io/aiven-kafka-connect-protobuf-converter/)
 

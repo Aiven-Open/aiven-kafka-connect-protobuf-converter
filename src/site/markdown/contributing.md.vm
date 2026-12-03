@@ -83,7 +83,7 @@ Clean Room Requirement
 Do not read, copy or port any converter or serializer source that is not under an open source license as
 specified by the [Open Software Initiative](https://opensource.org/licenses).
 
-Work from public docs of the [wire format](./design.html#Wire_format) and the Schema Registry REST API are acceptable.
+Work from public docs of the [wire format](./design.html#Wire_format) and the Schema Registry REST API is acceptable.
 
 Code informed by Apicurio Registry (Apache 2.0) keeps its licence header and is listed in the [NOTICE](https://github.com/Aiven-Open/aiven-kafka-connect-protobuf-converter/blob/main/NOTICE) file.
 
@@ -126,8 +126,8 @@ Tests
 Tests must be included for any new features.
 
 `src/test/java/.../ProtobufConverterTest.java` uses an in-JVM
-`MockWebServer` that implements the small subset of the Karapace Schema Registry
-REST API used here. It verifies:
+`MockWebServer` that implements the small subset of the Schema Registry REST API
+used by Karapace. It verifies:
 
 - magic byte, schema id and message indexes;
 - hand-written wire-format payloads with an omitted index array;

@@ -20,7 +20,7 @@
 Converter Configuration
 ==============================
 
-The Kafka Connect Converter for Protobuf reads and writes the Protobuf wire format used by [Karapace Schema Registry](https://github.com/Aiven-Open/karapace/).
+The Kafka Connect Converter for Protobuf uses [Karapace Schema Registry](https://github.com/Aiven-Open/karapace/) to register and resolve schemas and reads and writes records in the [schema-registry wire format](./design.html#Wire_format).
 
 
 **NOTE:** At this time ${project.name} supports message conversion from/to Kafka Connect schema using the `TopicNameStrategy` (default), `RecordNameStrategy`, and `TopicRecordNameStrategy` subject naming strategies. Schema references/imports are not yet supported.

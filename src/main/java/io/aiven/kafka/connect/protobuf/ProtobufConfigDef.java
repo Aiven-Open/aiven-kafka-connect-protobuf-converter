@@ -34,7 +34,7 @@ public class ProtobufConfigDef extends ConfigDef {
             ConfigDef.Type.STRING,
             NO_DEFAULT_VALUE,
             ConfigDef.Importance.HIGH,
-            "Karapace Schema Registry base URL, for example https://host:port.")
+            "Schema Registry base URL, for example https://host:port.")
         .define(
             AUTO_REGISTER_SCHEMAS,
             ConfigDef.Type.BOOLEAN,
@@ -55,7 +55,7 @@ public class ProtobufConfigDef extends ConfigDef {
             ConfigDef.Type.STRING,
             null,
             ConfigDef.Importance.MEDIUM,
-            "Source of basic authentication credentials for Karapace Schema Registry, for example USER_INFO.")
+            "Source of basic authentication credentials for the Schema Registry, for example USER_INFO.")
         .define(
             BASIC_AUTH_USER_INFO,
             ConfigDef.Type.PASSWORD,
