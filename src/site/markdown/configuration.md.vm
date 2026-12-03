@@ -23,7 +23,7 @@ Converter Configuration
 The Kafka Connect Converter for Protobuf reads and writes the Protobuf wire format used by [Karapace Schema Registry](https://github.com/Aiven-Open/karapace/).
 
 
-**NOTE:** At this time ${project.name} only supports message conversion from/to Kafka Connect schema using  `TopicNameStrategy`. Schema references/imports are not yet supported.
+**NOTE:** At this time ${project.name} supports message conversion from/to Kafka Connect schema using the `TopicNameStrategy` (default), `RecordNameStrategy`, and `TopicRecordNameStrategy` subject naming strategies. Schema references/imports are not yet supported.
 
 Configuration
 ------------
@@ -74,9 +74,23 @@ The prefixed form wins when both are present. Example:
 }
 ```
 
-Subjects follow `TopicNameStrategy`: `<topic>-key` and `<topic>-value`.
-Unqualified Connect schema names are given a `.Value` or `.Key` suffix before
-Protobuf generation, so a value schema named `students` produces package
-`students` and message `Value`. Names that already contain a dot, such as
-`com.example.User`, are left unchanged. Client properties such as timeouts,
+The registry subject is selected by `subject.name.strategy`:
+
+- `TopicNameStrategy` (default): `<topic>-key` and `<topic>-value`.
+- `RecordNameStrategy`: the record name, for example `com.example.User`.
+- `TopicRecordNameStrategy`: `<topic>-<record name>`, for example
+  `users-com.example.User`.
+
+The record name is the Connect schema name using standard Protobuf naming. A
+schema named `students` produces a top-level `message students` without a
+package and uses `students` as its record name. A dotted name such as
+`com.example.User` produces package `com.example` and message `User`. An
+unnamed schema uses `ConnectDefault1`. Client properties such as timeouts,
 proxy, and auth settings are forwarded to the REST client.
+
+The role-specific aliases `key.subject.name.strategy` and
+`value.subject.name.strategy` are also accepted for compatibility with existing
+configuration. In worker configuration these appear as
+`key.converter.key.subject.name.strategy` and
+`value.converter.value.subject.name.strategy`. The role-neutral
+`subject.name.strategy` takes precedence when both are present.

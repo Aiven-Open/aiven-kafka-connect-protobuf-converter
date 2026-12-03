@@ -25,10 +25,8 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.apache.kafka.common.header.Headers;
-import org.apache.kafka.connect.data.Field;
 import org.apache.kafka.connect.data.Schema;
 import org.apache.kafka.connect.data.SchemaAndValue;
-import org.apache.kafka.connect.data.SchemaBuilder;
 import org.apache.kafka.connect.errors.ConnectException;
 import org.apache.kafka.connect.storage.Converter;
 
@@ -40,16 +38,12 @@ import org.apache.kafka.connect.storage.Converter;
  */
 public class ProtobufConverter implements Converter, Closeable {
 
-  /** Namespace used when the Connect schema has no name at all. */
-  private static final String DEFAULT_NAMESPACE = "Connect";
-
   private final ProtobufData protobufData = new ProtobufData();
   private final Map<Schema, Schema> canonicalSchemas = new ConcurrentHashMap<>();
 
   private KafkaSerializer<ProtobufSchema, Message> serializer;
   private KafkaDeserializer<ProtobufSchema, Message> deserializer;
   private KarapaceSchemaResolver schemaResolver;
-  private boolean isKey;
 
   /**
    * Creates a converter instance; Kafka Connect instantiates converters through this constructor.
@@ -61,11 +55,11 @@ public class ProtobufConverter implements Converter, Closeable {
   public void configure(Map<String, ?> configs, boolean isKey) {
     close();
 
-    this.isKey = isKey;
-
     final ConverterConfig config = ConverterConfig.of(configs, isKey);
     final KarapaceRegistryClient client = new KarapaceRegistryClient(config);
-    schemaResolver = new KarapaceSchemaResolver(client, config.autoRegisterSchemas());
+    schemaResolver =
+        new KarapaceSchemaResolver(
+            client, config.autoRegisterSchemas(), config.subjectNameStrategy());
     serializer = KarapaceProtobufSerde.serializer(schemaResolver);
     deserializer = KarapaceProtobufSerde.deserializer(schemaResolver);
 
@@ -118,50 +112,19 @@ public class ProtobufConverter implements Converter, Closeable {
   }
 
   /**
-   * Gives an unqualified Connect schema name a Protobuf namespace derived from the record side.
+   * Rewrites the Connect schema name into the internal form used to preserve standard Protobuf
+   * naming.
    *
-   * <p>Apicurio maps an unqualified Connect schema name to its internal default package and
-   * message. That name is neither stable nor specific to this converter, so the schema is rewritten
-   * as {@code <name>.Value} or {@code <name>.Key}. Names that already contain a dot are left
-   * unchanged because they already carry an upstream namespace. A blank name uses {@code Connect}
-   * as the namespace.
-   *
-   * <p>Rewritten schemas are cached by the original schema so the same canonical schema object is
-   * reused for every record; otherwise Apicurio's own schema cache would grow per record.
+   * <p>The internal marker is removed again before the schema is registered with Karapace; see
+   * {@link StandardSchemaNaming}. Rewritten schemas are cached by the original schema so the same
+   * canonical schema object is reused for every record; otherwise Apicurio's own schema cache would
+   * grow per record.
    */
   private Schema canonicalSchema(Schema schema) {
-    if (schema == null || schema.type() != Schema.Type.STRUCT) {
-      return schema;
+    if (schema == null) {
+      return null;
     }
-    final String name = schema.name();
-    if (name != null && name.indexOf('.') >= 0) {
-      return schema;
-    }
-
-    final boolean key = isKey;
-    return canonicalSchemas.computeIfAbsent(
-        schema,
-        original -> {
-          final String namespace = name == null || name.isBlank() ? DEFAULT_NAMESPACE : name;
-          final SchemaBuilder builder =
-              SchemaBuilder.struct().name(namespace + (key ? ".Key" : ".Value"));
-          if (original.isOptional()) {
-            builder.optional();
-          }
-          if (original.version() != null) {
-            builder.version(original.version());
-          }
-          if (original.doc() != null) {
-            builder.doc(original.doc());
-          }
-          if (original.parameters() != null) {
-            builder.parameters(original.parameters());
-          }
-          for (Field field : original.fields()) {
-            builder.field(field.name(), field.schema());
-          }
-          return builder.build();
-        });
+    return canonicalSchemas.computeIfAbsent(schema, StandardSchemaNaming::canonicalSchema);
   }
 
   @Override

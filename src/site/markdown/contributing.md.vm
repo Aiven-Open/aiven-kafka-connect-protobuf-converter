@@ -132,7 +132,8 @@ REST API used here. It verifies:
 - magic byte, schema id and message indexes;
 - hand-written wire-format payloads with an omitted index array;
 - Connect `Struct` round-trip including optional fields;
-- `-key` / `-value` subject naming;
+- subject naming via `TopicNameStrategy`, `RecordNameStrategy`, and
+  `TopicRecordNameStrategy`;
 - prefixed basic-auth credentials reaching the HTTP request;
 - `auto.register.schemas=false` using schema lookup;
 - tombstones, empty payloads and bad magic bytes;

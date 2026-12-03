@@ -33,13 +33,12 @@ test`) to build the JAR and execute the mock-registry test suite.
 Supported in the initial version:
 
 - Connect-generated `.proto` schemas via `ProtobufData`;
-- `TopicNameStrategy`;
+- `TopicNameStrategy` (default), `RecordNameStrategy`, and `TopicRecordNameStrategy`;
 - top-level and nested message indexes;
 - basic auth and schema lookup/registration.
 
 Not yet implemented:
 
-- `RecordNameStrategy` and `TopicRecordNameStrategy`;
 - schema references/imports end-to-end;
 - all Confluent-specific logical-type conventions for generated classes;
 - opt-in Karapace integration tests.

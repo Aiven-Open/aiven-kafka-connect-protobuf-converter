@@ -44,6 +44,11 @@ public final class ConverterConfig extends AbstractConfig {
   /** Configuration key controlling whether schemas are registered automatically. */
   public static final String AUTO_REGISTER_SCHEMAS = "auto.register.schemas";
 
+  /** Configuration key selecting how subjects are named in the registry. */
+  public static final String SUBJECT_NAME_STRATEGY = "subject.name.strategy";
+
+  private static final String KEY_SUBJECT_NAME_STRATEGY = "key.subject.name.strategy";
+  private static final String VALUE_SUBJECT_NAME_STRATEGY = "value.subject.name.strategy";
   private static final String USE_ID = "apicurio.registry.use-id";
   private static final String SEND_TYPE_REF = "apicurio.registry.serde.send-type-ref";
   private static final String READ_TYPE_REF = "apicurio.registry.serde.read-type-ref";
@@ -56,17 +61,20 @@ public final class ConverterConfig extends AbstractConfig {
 
   private final String schemaRegistryUrl;
   private final boolean autoRegisterSchemas;
+  private final SubjectNameStrategy subjectNameStrategy;
   private final Map<String, Object> clientConfigs;
   private final Map<String, Object> serdeConfigs;
 
   private ConverterConfig(
       String schemaRegistryUrl,
       boolean autoRegisterSchemas,
+      SubjectNameStrategy subjectNameStrategy,
       Map<String, Object> clientConfigs,
       Map<String, Object> serdeConfigs) {
     super(CONFIG_DEF, serdeConfigs, false);
     this.schemaRegistryUrl = schemaRegistryUrl;
     this.autoRegisterSchemas = autoRegisterSchemas;
+    this.subjectNameStrategy = subjectNameStrategy;
     this.clientConfigs = clientConfigs;
     this.serdeConfigs = serdeConfigs;
   }
@@ -100,6 +108,27 @@ public final class ConverterConfig extends AbstractConfig {
           }
         });
 
+    // Accept the role-specific key.subject.name.strategy / value.subject.name.strategy aliases.
+    // Prefixed converter settings take precedence over unprefixed ones, and the role-neutral key
+    // takes precedence over the alias at the same level.
+    final String roleSubjectNameStrategy =
+        isKey ? KEY_SUBJECT_NAME_STRATEGY : VALUE_SUBJECT_NAME_STRATEGY;
+    final String prefixedSubjectNameStrategy = prefix + SUBJECT_NAME_STRATEGY;
+    final String prefixedRoleSubjectNameStrategy = prefix + roleSubjectNameStrategy;
+    final Object configuredSubjectNameStrategy;
+    if (configs.containsKey(prefixedSubjectNameStrategy)) {
+      configuredSubjectNameStrategy = configs.get(prefixedSubjectNameStrategy);
+    } else if (configs.containsKey(prefixedRoleSubjectNameStrategy)) {
+      configuredSubjectNameStrategy = configs.get(prefixedRoleSubjectNameStrategy);
+    } else if (configs.containsKey(SUBJECT_NAME_STRATEGY)) {
+      configuredSubjectNameStrategy = configs.get(SUBJECT_NAME_STRATEGY);
+    } else {
+      configuredSubjectNameStrategy = configs.get(roleSubjectNameStrategy);
+    }
+    if (configuredSubjectNameStrategy != null) {
+      normalised.put(SUBJECT_NAME_STRATEGY, configuredSubjectNameStrategy);
+    }
+
     // Validate and parse the public configuration keys via ConfigDef.
     final AbstractConfig parsed = new AbstractConfig(CONFIG_DEF, normalised, false);
 
@@ -132,8 +161,11 @@ public final class ConverterConfig extends AbstractConfig {
     serdeConfigs.put(IS_KEY, isKey);
 
     final boolean autoRegister = parsed.getBoolean(AUTO_REGISTER_SCHEMAS);
+    final SubjectNameStrategy subjectNameStrategy =
+        SubjectNameStrategy.fromConfig(parsed.getString(SUBJECT_NAME_STRATEGY));
 
-    return new ConverterConfig(schemaRegistryUrl.trim(), autoRegister, clientConfigs, serdeConfigs);
+    return new ConverterConfig(
+        schemaRegistryUrl.trim(), autoRegister, subjectNameStrategy, clientConfigs, serdeConfigs);
   }
 
   private static void asString(Map<String, Object> configs, String key) {
@@ -149,6 +181,10 @@ public final class ConverterConfig extends AbstractConfig {
 
   boolean autoRegisterSchemas() {
     return autoRegisterSchemas;
+  }
+
+  SubjectNameStrategy subjectNameStrategy() {
+    return subjectNameStrategy;
   }
 
   Map<String, Object> clientConfigs() {

@@ -42,6 +42,15 @@ public class ProtobufConfigDef extends ConfigDef {
             ConfigDef.Importance.MEDIUM,
             "Whether to register schemas automatically when serializing data.")
         .define(
+            ConverterConfig.SUBJECT_NAME_STRATEGY,
+            ConfigDef.Type.STRING,
+            SubjectNameStrategy.TOPIC_NAME.configName(),
+            ConfigDef.ValidString.in(SubjectNameStrategy.configNames()),
+            ConfigDef.Importance.MEDIUM,
+            "Strategy used to name registry subjects. TopicNameStrategy uses <topic>-key and "
+                + "<topic>-value; RecordNameStrategy uses the record name; "
+                + "TopicRecordNameStrategy uses <topic>-<record name>.")
+        .define(
             BASIC_AUTH_CREDENTIALS_SOURCE,
             ConfigDef.Type.STRING,
             null,

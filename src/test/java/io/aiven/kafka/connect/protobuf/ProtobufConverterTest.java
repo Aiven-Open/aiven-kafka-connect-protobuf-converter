@@ -16,6 +16,7 @@
 package io.aiven.kafka.connect.protobuf;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -29,8 +30,11 @@ import com.google.protobuf.DescriptorProtos.FileDescriptorProto;
 import com.google.protobuf.Descriptors.Descriptor;
 import com.google.protobuf.Descriptors.FileDescriptor;
 import com.google.protobuf.Message;
+import io.apicurio.registry.resolver.ParsedSchema;
+import io.apicurio.registry.resolver.ParsedSchemaImpl;
 import io.apicurio.registry.serde.protobuf.ProtobufSchemaParser;
 import io.apicurio.registry.utils.converter.protobuf.ProtobufData;
+import io.apicurio.registry.utils.protobuf.schema.ProtobufSchema;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -48,6 +52,7 @@ import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
+import org.apache.kafka.common.config.ConfigException;
 import org.apache.kafka.connect.data.Schema;
 import org.apache.kafka.connect.data.SchemaAndValue;
 import org.apache.kafka.connect.data.SchemaBuilder;
@@ -111,7 +116,7 @@ class ProtobufConverterTest {
   }
 
   @Test
-  void derivesValueNamespaceFromUnqualifiedSchemaName() {
+  void usesConnectSchemaNameAsTopLevelMessageForValue() {
     converter.configure(config(false), false);
 
     final Schema schema =
@@ -123,17 +128,18 @@ class ProtobufConverterTest {
     assertNotNull(bytes);
 
     final String proto = registry.schemaForSubject("jdbc-pg-source-studentsstudents-value");
-    assertTrue(proto.contains("package students;"), proto);
-    assertTrue(proto.contains("message Value"), proto);
+    assertFalse(proto.contains("package "), proto);
+    assertTrue(proto.contains("message students"), proto);
+    assertFalse(proto.contains("message Value"), proto);
 
     final SchemaAndValue decoded =
         converter.toConnectData("jdbc-pg-source-studentsstudents", bytes);
-    assertEquals("students.Value", decoded.schema().name());
+    assertEquals("students", decoded.schema().name());
     assertEquals("Ada", ((Struct) decoded.value()).getString("name"));
   }
 
   @Test
-  void derivesKeyNamespaceFromUnqualifiedSchemaName() {
+  void usesConnectSchemaNameAsTopLevelMessageForKey() {
     converter.configure(config(true), true);
 
     final Schema schema =
@@ -145,21 +151,192 @@ class ProtobufConverterTest {
     assertNotNull(bytes);
 
     final String proto = registry.schemaForSubject("jdbc-pg-source-studentsstudents-key");
-    assertTrue(proto.contains("package students;"), proto);
-    assertTrue(proto.contains("message Key"), proto);
+    assertFalse(proto.contains("package "), proto);
+    assertTrue(proto.contains("message students"), proto);
+    assertFalse(proto.contains("message Key"), proto);
   }
 
   @Test
-  void usesConnectNamespaceForUnnamedSchema() {
+  void preservesQualifiedSchemaNameParts() {
+    converter.configure(config(false), false);
+
+    final Schema schema =
+        SchemaBuilder.struct().name("com.example.user").field("name", Schema.STRING_SCHEMA).build();
+    final Struct value = new Struct(schema).put("name", "Ada");
+
+    final byte[] bytes = converter.fromConnectData("users", schema, value);
+    assertNotNull(bytes);
+
+    final String proto = registry.schemaForSubject("users-value");
+    assertTrue(proto.contains("package com.example;"), proto);
+    assertTrue(proto.contains("message user"), proto);
+    assertFalse(proto.contains("message User"), proto);
+
+    final SchemaAndValue decoded = converter.toConnectData("users", bytes);
+    assertEquals("com.example.user", decoded.schema().name());
+  }
+
+  @Test
+  void usesRecordNameStrategy() {
+    final Map<String, Object> configs = config(false);
+    configs.put(ConverterConfig.SUBJECT_NAME_STRATEGY, "RecordNameStrategy");
+    converter.configure(configs, false);
+
+    final Schema schema =
+        SchemaBuilder.struct().name("com.example.User").field("name", Schema.STRING_SCHEMA).build();
+    final Struct value = new Struct(schema).put("name", "Ada");
+
+    final byte[] bytes = converter.fromConnectData("users", schema, value);
+    assertNotNull(bytes);
+
+    final String proto = registry.schemaForSubject("com.example.User");
+    assertNotNull(proto);
+    assertTrue(proto.contains("message User"), proto);
+
+    final SchemaAndValue decoded = converter.toConnectData("users", bytes);
+    assertEquals("com.example.User", decoded.schema().name());
+    assertEquals("Ada", ((Struct) decoded.value()).getString("name"));
+    assertEquals(
+        List.of("POST /subjects/com.example.User/versions", "GET /schemas/ids/1"),
+        registry.requestPaths());
+  }
+
+  @Test
+  void usesRecordNameStrategyForUnqualifiedSchema() {
+    final Map<String, Object> configs = config(false);
+    configs.put(ConverterConfig.SUBJECT_NAME_STRATEGY, "RecordNameStrategy");
+    converter.configure(configs, false);
+
+    final Schema schema =
+        SchemaBuilder.struct().name("students").field("name", Schema.STRING_SCHEMA).build();
+    final byte[] bytes =
+        converter.fromConnectData("users", schema, new Struct(schema).put("name", "Ada"));
+
+    assertNotNull(bytes);
+    assertEquals(List.of("POST /subjects/students/versions"), registry.requestPaths());
+  }
+
+  @Test
+  void usesTopicRecordNameStrategy() {
+    final Map<String, Object> configs = config(false);
+    configs.put(ConverterConfig.SUBJECT_NAME_STRATEGY, "TopicRecordNameStrategy");
+    converter.configure(configs, false);
+
+    final Schema schema =
+        SchemaBuilder.struct().name("com.example.User").field("name", Schema.STRING_SCHEMA).build();
+    final byte[] bytes =
+        converter.fromConnectData("users", schema, new Struct(schema).put("name", "Ada"));
+
+    assertNotNull(bytes);
+    assertEquals(
+        List.of("POST /subjects/users-com.example.User/versions"), registry.requestPaths());
+  }
+
+  @Test
+  void looksUpSchemaUsingConfiguredSubjectNameStrategy() {
+    final Map<String, Object> configs = config(false);
+    configs.put(ConverterConfig.AUTO_REGISTER_SCHEMAS, "false");
+    configs.put(ConverterConfig.SUBJECT_NAME_STRATEGY, "RecordNameStrategy");
+    converter.configure(configs, false);
+    registry.preRegister("com.example.User", "com.example.User", "name");
+
+    final Schema schema =
+        SchemaBuilder.struct().name("com.example.User").field("name", Schema.STRING_SCHEMA).build();
+    final byte[] bytes =
+        converter.fromConnectData("users", schema, new Struct(schema).put("name", "Ada"));
+
+    assertNotNull(bytes);
+    assertEquals(List.of("POST /subjects/com.example.User"), registry.requestPaths());
+  }
+
+  @Test
+  void acceptsRoleSpecificSubjectNameStrategyForKeys() {
+    final Map<String, Object> configs = new HashMap<>();
+    configs.put("key.converter." + ConverterConfig.SCHEMA_REGISTRY_URL, registry.url());
+    configs.put("key.converter.key.subject.name.strategy", "RecordNameStrategy");
+    converter.configure(configs, true);
+
+    final Schema schema =
+        SchemaBuilder.struct().name("com.example.Key").field("id", Schema.STRING_SCHEMA).build();
+    final byte[] bytes =
+        converter.fromConnectData("users", schema, new Struct(schema).put("id", "k1"));
+
+    assertNotNull(bytes);
+    assertEquals(List.of("POST /subjects/com.example.Key/versions"), registry.requestPaths());
+  }
+
+  @Test
+  void acceptsRoleSpecificSubjectNameStrategyForValues() {
+    final Map<String, Object> configs = new HashMap<>();
+    configs.put(ConverterConfig.SCHEMA_REGISTRY_URL, registry.url());
+    // Kafka Connect strips the value.converter. prefix before calling the converter.
+    configs.put("value.subject.name.strategy", "TopicRecordNameStrategy");
+    converter.configure(configs, false);
+
+    final Schema schema =
+        SchemaBuilder.struct().name("com.example.User").field("name", Schema.STRING_SCHEMA).build();
+    final byte[] bytes =
+        converter.fromConnectData("users", schema, new Struct(schema).put("name", "Ada"));
+
+    assertNotNull(bytes);
+    assertEquals(
+        List.of("POST /subjects/users-com.example.User/versions"), registry.requestPaths());
+  }
+
+  @Test
+  void rejectsUnknownSubjectNameStrategy() {
+    final Map<String, Object> configs = config(false);
+    configs.put(ConverterConfig.SUBJECT_NAME_STRATEGY, "Unknown");
+
+    final ConfigException error =
+        assertThrows(ConfigException.class, () -> converter.configure(configs, false));
+    assertTrue(error.getMessage().contains(ConverterConfig.SUBJECT_NAME_STRATEGY));
+  }
+
+  @Test
+  void normalizesSchemasWithGeneratedSiblingMessages() {
+    converter.configure(config(false), false);
+
+    final Schema nested =
+        SchemaBuilder.struct()
+            .name("com.example.Address")
+            .field("city", Schema.STRING_SCHEMA)
+            .build();
+    final Schema schema = SchemaBuilder.struct().name("students").field("value", nested).build();
+    final Struct value = new Struct(schema).put("value", new Struct(nested).put("city", "Paris"));
+
+    final byte[] bytes = converter.fromConnectData("users", schema, value);
+    assertNotNull(bytes);
+
+    final String proto = registry.schemaForSubject("users-value");
+    assertFalse(proto.contains("package "), proto);
+    assertTrue(proto.contains("message students"), proto);
+    assertTrue(proto.contains("message Value2"), proto);
+
+    final SchemaAndValue decoded = converter.toConnectData("users", bytes);
+    assertEquals("students", decoded.schema().name());
+    final Struct decodedValue = (Struct) decoded.value();
+    final Struct decodedNested = decodedValue.getStruct("value");
+    assertEquals("Paris", decodedNested.getString("city"));
+  }
+
+  @Test
+  void usesStandardDefaultNameForUnnamedSchema() {
     converter.configure(config(false), false);
 
     final Schema schema = SchemaBuilder.struct().field("name", Schema.STRING_SCHEMA).build();
     final Struct value = new Struct(schema).put("name", "Ada");
 
     final byte[] bytes = converter.fromConnectData("users", schema, value);
-    final SchemaAndValue decoded = converter.toConnectData("users", bytes);
+    assertNotNull(bytes);
 
-    assertEquals("Connect.Value", decoded.schema().name());
+    final String proto = registry.schemaForSubject("users-value");
+    assertFalse(proto.contains("package "), proto);
+    assertTrue(proto.contains("message ConnectDefault1"), proto);
+    assertFalse(proto.contains("message Value"), proto);
+
+    final SchemaAndValue decoded = converter.toConnectData("users", bytes);
+    assertEquals("ConnectDefault1", decoded.schema().name());
   }
 
   @Test
@@ -205,7 +382,7 @@ class ProtobufConverterTest {
     final Map<String, Object> configs = config(false);
     configs.put(ConverterConfig.AUTO_REGISTER_SCHEMAS, "false");
     converter.configure(configs, false);
-    // Pre-register the schema that ProtobufData generates for this Connect schema.
+    // Pre-register the schema that the converter registers for this Connect schema.
     registry.preRegister("users-value", "com.example.User", "name");
 
     final Schema schema =
@@ -373,18 +550,25 @@ class ProtobufConverterTest {
     }
 
     /**
-     * Adds a schema whose generated .proto text matches what ProtobufData produces for the given
-     * Connect schema. Uses ProtobufData itself to avoid hard-coding descriptor output.
+     * Adds a schema whose generated .proto text matches what the converter registers for the given
+     * Connect schema. Uses the same conversion path to avoid hard-coding descriptor output.
      */
     private void preRegister(String subject, String connectName, String firstField) {
       final Schema schema =
           SchemaBuilder.struct().name(connectName).field(firstField, Schema.STRING_SCHEMA).build();
+      final Schema canonical = StandardSchemaNaming.canonicalSchema(schema);
       final Message message =
-          new ProtobufData().fromConnectData(schema, new Struct(schema).put(firstField, "x"));
+          new ProtobufData().fromConnectData(canonical, new Struct(canonical).put(firstField, "x"));
+      final FileDescriptor descriptor = message.getDescriptorForType().getFile();
+      final ParsedSchema<ProtobufSchema> parsed =
+          new ParsedSchemaImpl<ProtobufSchema>()
+              .setParsedSchema(
+                  new ProtobufSchema(
+                      descriptor,
+                      new ProtobufSchemaParser<Message>().toProtoFileElement(descriptor)))
+              .setRawSchema(new byte[0]);
       final String schemaText =
-          new ProtobufSchemaParser<Message>()
-              .toProtoFileElement(message.getDescriptorForType().getFile())
-              .toSchema();
+          new String(StandardSchemaNaming.normalize(parsed).getRawSchema(), StandardCharsets.UTF_8);
       final int id = nextId.getAndIncrement();
       ids.put(subject + '\u0000' + schemaText, id);
       schemas.put(id, schemaText);

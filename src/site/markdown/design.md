@@ -30,6 +30,8 @@ but never calls an Apicurio registry:
   `GET /schemas/ids/{id}`).
 - `KarapaceSchemaResolver` – Apicurio `SchemaResolver` that registers/looks up
   schemas by subject and resolves schemas by global id, with caches.
+- `SubjectNameStrategy` – maps topic, key/value role, and record name to the
+  registry subject.
 - `KarapaceProtobufSerde` – subclasses Apicurio's Protobuf serializer and
   deserializer to replace Apicurio's type-reference preamble with the message
   indexes used by Karapace.
