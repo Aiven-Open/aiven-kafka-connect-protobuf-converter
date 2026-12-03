@@ -179,7 +179,7 @@ class ProtobufConverterTest {
   @Test
   void usesRecordNameStrategy() {
     final Map<String, Object> configs = config(false);
-    configs.put(ConverterConfig.SUBJECT_NAME_STRATEGY, "RecordNameStrategy");
+    configs.put(ConverterConfig.VALUE_SUBJECT_NAME_STRATEGY, "RecordNameStrategy");
     converter.configure(configs, false);
 
     final Schema schema =
@@ -204,7 +204,7 @@ class ProtobufConverterTest {
   @Test
   void usesRecordNameStrategyForUnqualifiedSchema() {
     final Map<String, Object> configs = config(false);
-    configs.put(ConverterConfig.SUBJECT_NAME_STRATEGY, "RecordNameStrategy");
+    configs.put(ConverterConfig.VALUE_SUBJECT_NAME_STRATEGY, "RecordNameStrategy");
     converter.configure(configs, false);
 
     final Schema schema =
@@ -219,7 +219,7 @@ class ProtobufConverterTest {
   @Test
   void usesTopicRecordNameStrategy() {
     final Map<String, Object> configs = config(false);
-    configs.put(ConverterConfig.SUBJECT_NAME_STRATEGY, "TopicRecordNameStrategy");
+    configs.put(ConverterConfig.VALUE_SUBJECT_NAME_STRATEGY, "TopicRecordNameStrategy");
     converter.configure(configs, false);
 
     final Schema schema =
@@ -236,7 +236,7 @@ class ProtobufConverterTest {
   void looksUpSchemaUsingConfiguredSubjectNameStrategy() {
     final Map<String, Object> configs = config(false);
     configs.put(ConverterConfig.AUTO_REGISTER_SCHEMAS, "false");
-    configs.put(ConverterConfig.SUBJECT_NAME_STRATEGY, "RecordNameStrategy");
+    configs.put(ConverterConfig.VALUE_SUBJECT_NAME_STRATEGY, "RecordNameStrategy");
     converter.configure(configs, false);
     registry.preRegister("com.example.User", "com.example.User", "name");
 
@@ -267,10 +267,8 @@ class ProtobufConverterTest {
 
   @Test
   void acceptsRoleSpecificSubjectNameStrategyForValues() {
-    final Map<String, Object> configs = new HashMap<>();
-    configs.put(ConverterConfig.SCHEMA_REGISTRY_URL, registry.url());
-    // Kafka Connect strips the value.converter. prefix before calling the converter.
-    configs.put("value.subject.name.strategy", "TopicRecordNameStrategy");
+    final Map<String, Object> configs = config(false);
+    configs.put("value.converter.value.subject.name.strategy", "TopicRecordNameStrategy");
     converter.configure(configs, false);
 
     final Schema schema =
@@ -284,13 +282,80 @@ class ProtobufConverterTest {
   }
 
   @Test
-  void rejectsUnknownSubjectNameStrategy() {
+  void acceptsUnprefixedRoleSpecificSubjectNameStrategyForValues() {
     final Map<String, Object> configs = config(false);
-    configs.put(ConverterConfig.SUBJECT_NAME_STRATEGY, "Unknown");
+    // Kafka Connect strips the value.converter. prefix before calling the converter.
+    configs.put(ConverterConfig.VALUE_SUBJECT_NAME_STRATEGY, "TopicRecordNameStrategy");
+    converter.configure(configs, false);
+
+    final Schema schema =
+        SchemaBuilder.struct().name("com.example.User").field("name", Schema.STRING_SCHEMA).build();
+    final byte[] bytes =
+        converter.fromConnectData("users", schema, new Struct(schema).put("name", "Ada"));
+
+    assertNotNull(bytes);
+    assertEquals(
+        List.of("POST /subjects/users-com.example.User/versions"), registry.requestPaths());
+  }
+
+  @Test
+  void ignoresGenericSubjectNameStrategyForKeys() {
+    final Map<String, Object> configs = new HashMap<>();
+    configs.put("key.converter." + ConverterConfig.SCHEMA_REGISTRY_URL, registry.url());
+    configs.put("key.converter.subject.name.strategy", "RecordNameStrategy");
+    configs.put("subject.name.strategy", "RecordNameStrategy");
+    converter.configure(configs, true);
+
+    final Schema schema =
+        SchemaBuilder.struct().name("com.example.Key").field("id", Schema.STRING_SCHEMA).build();
+    final byte[] bytes =
+        converter.fromConnectData("users", schema, new Struct(schema).put("id", "k1"));
+
+    assertNotNull(bytes);
+    assertEquals(List.of("POST /subjects/users-key/versions"), registry.requestPaths());
+  }
+
+  @Test
+  void ignoresGenericSubjectNameStrategyForValues() {
+    final Map<String, Object> configs = config(false);
+    configs.put("value.converter.subject.name.strategy", "RecordNameStrategy");
+    configs.put("subject.name.strategy", "RecordNameStrategy");
+    converter.configure(configs, false);
+
+    final Schema schema =
+        SchemaBuilder.struct().name("com.example.User").field("name", Schema.STRING_SCHEMA).build();
+    final byte[] bytes =
+        converter.fromConnectData("users", schema, new Struct(schema).put("name", "Ada"));
+
+    assertNotNull(bytes);
+    assertEquals(List.of("POST /subjects/users-value/versions"), registry.requestPaths());
+  }
+
+  @Test
+  void prefixedRoleSpecificSubjectNameStrategyTakesPrecedence() {
+    final Map<String, Object> configs = config(false);
+    configs.put(ConverterConfig.VALUE_SUBJECT_NAME_STRATEGY, "RecordNameStrategy");
+    configs.put("value.converter.value.subject.name.strategy", "TopicRecordNameStrategy");
+    converter.configure(configs, false);
+
+    final Schema schema =
+        SchemaBuilder.struct().name("com.example.User").field("name", Schema.STRING_SCHEMA).build();
+    final byte[] bytes =
+        converter.fromConnectData("users", schema, new Struct(schema).put("name", "Ada"));
+
+    assertNotNull(bytes);
+    assertEquals(
+        List.of("POST /subjects/users-com.example.User/versions"), registry.requestPaths());
+  }
+
+  @Test
+  void rejectsUnknownRoleSpecificSubjectNameStrategy() {
+    final Map<String, Object> configs = config(false);
+    configs.put(ConverterConfig.VALUE_SUBJECT_NAME_STRATEGY, "Unknown");
 
     final ConfigException error =
         assertThrows(ConfigException.class, () -> converter.configure(configs, false));
-    assertTrue(error.getMessage().contains(ConverterConfig.SUBJECT_NAME_STRATEGY));
+    assertTrue(error.getMessage().contains(ConverterConfig.VALUE_SUBJECT_NAME_STRATEGY));
   }
 
   @Test

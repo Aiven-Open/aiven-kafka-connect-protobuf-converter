@@ -186,6 +186,38 @@
       <scope>provided</scope>
     </dependency>
 
+    <!-- Aiven ConfigDef extensions and validators (Apache-2.0). -->
+    <dependency>
+      <groupId>io.aiven.commons</groupId>
+      <artifactId>kafka-config</artifactId>
+      <version>${aiven.kafka.config.version}</version>
+      <exclusions>
+        <!-- Only the ConfigDef validators are used at runtime; the site documentation
+             tooling (Velocity, Maven artifact parsing, bean utilities) is not needed
+             in the Connect plugin and is supplied to the site plugin separately. -->
+        <exclusion>
+          <groupId>io.aiven.commons</groupId>
+          <artifactId>common-util</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>org.apache.maven</groupId>
+          <artifactId>maven-artifact</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>org.apache.velocity.tools</groupId>
+          <artifactId>velocity-tools-generic</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>commons-io</groupId>
+          <artifactId>commons-io</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>org.apache.commons</groupId>
+          <artifactId>commons-text</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>

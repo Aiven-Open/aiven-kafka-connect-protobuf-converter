@@ -15,59 +15,39 @@
  */
 package io.aiven.kafka.connect.protobuf;
 
-import java.util.Arrays;
-import org.apache.kafka.common.config.ConfigException;
 import org.apache.kafka.connect.errors.ConnectException;
 
-/** Subject naming strategies supported by the converter. */
-enum SubjectNameStrategy {
-  TOPIC_NAME("TopicNameStrategy") {
+/**
+ * Subject naming strategies supported by the converter.
+ *
+ * <p>Constant names are the values accepted by {@code key.subject.name.strategy} and {@code
+ * value.subject.name.strategy}, and are validated by {@link
+ * io.aiven.commons.kafka.config.validator.EnumValidator}.
+ */
+public enum SubjectNameStrategy {
+  /** Names subjects {@code <topic>-key} and {@code <topic>-value}. */
+  TopicNameStrategy {
     @Override
     String subject(String topic, boolean isKey, String recordName) {
       return topic + (isKey ? "-key" : "-value");
     }
   },
-  RECORD_NAME("RecordNameStrategy") {
+  /** Names subjects after the record name, for example {@code com.example.User}. */
+  RecordNameStrategy {
     @Override
     String subject(String topic, boolean isKey, String recordName) {
       return requireRecordName(recordName);
     }
   },
-  TOPIC_RECORD_NAME("TopicRecordNameStrategy") {
+  /** Names subjects {@code <topic>-<record name>}, for example {@code users-com.example.User}. */
+  TopicRecordNameStrategy {
     @Override
     String subject(String topic, boolean isKey, String recordName) {
       return topic + "-" + requireRecordName(recordName);
     }
   };
 
-  private final String configName;
-
-  SubjectNameStrategy(String configName) {
-    this.configName = configName;
-  }
-
-  String configName() {
-    return configName;
-  }
-
   abstract String subject(String topic, boolean isKey, String recordName);
-
-  static SubjectNameStrategy fromConfig(String configName) {
-    return Arrays.stream(values())
-        .filter(strategy -> strategy.configName.equals(configName))
-        .findFirst()
-        .orElseThrow(
-            () ->
-                new ConfigException(
-                    "Unknown subject name strategy '"
-                        + configName
-                        + "'; expected one of "
-                        + Arrays.toString(configNames())));
-  }
-
-  static String[] configNames() {
-    return Arrays.stream(values()).map(SubjectNameStrategy::configName).toArray(String[]::new);
-  }
 
   private static String requireRecordName(String recordName) {
     if (recordName == null || recordName.isBlank()) {

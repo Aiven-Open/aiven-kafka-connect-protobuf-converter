@@ -90,11 +90,15 @@ final class KarapaceSchemaResolver implements SchemaResolver<ProtobufSchema, Mes
     return null;
   }
 
+  /**
+   * This method does nothing, since subject naming is handled by the configured
+   * SubjectNameStrategy.
+   *
+   * @param artifactResolverStrategy
+   */
   @Override
   public void setArtifactResolverStrategy(
-      ArtifactReferenceResolverStrategy<ProtobufSchema, Message> artifactResolverStrategy) {
-    // Subject naming is handled by the configured SubjectNameStrategy.
-  }
+      ArtifactReferenceResolverStrategy<ProtobufSchema, Message> artifactResolverStrategy) {}
 
   @Override
   public SchemaParser<ProtobufSchema, Message> getSchemaParser() {
