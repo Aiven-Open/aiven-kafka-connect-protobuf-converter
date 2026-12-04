@@ -17,42 +17,64 @@
  */
 package io.aiven.kafka.connect.protobuf;
 
-import static io.aiven.kafka.connect.protobuf.ConverterConfig.AUTO_REGISTER_SCHEMAS;
-import static io.aiven.kafka.connect.protobuf.ConverterConfig.BASIC_AUTH_CREDENTIALS_SOURCE;
-import static io.aiven.kafka.connect.protobuf.ConverterConfig.BASIC_AUTH_USER_INFO;
-import static io.aiven.kafka.connect.protobuf.ConverterConfig.SCHEMA_REGISTRY_URL;
-
+import io.aiven.commons.kafka.config.validator.EnumValidator;
 import org.apache.kafka.common.config.ConfigDef;
 
 /** Configuration definition for the Protobuf converter. */
 public class ProtobufConfigDef extends ConfigDef {
+  private static final ConfigDef.Validator SUBJECT_NAME_STRATEGY_VALIDATOR =
+      EnumValidator.caseSensitive(SubjectNameStrategy.class);
+
   /** Constructor. */
   public ProtobufConfigDef() {
     super();
     this.define(
-            SCHEMA_REGISTRY_URL,
+            ConverterConfig.SCHEMA_REGISTRY_URL,
             ConfigDef.Type.STRING,
             NO_DEFAULT_VALUE,
             ConfigDef.Importance.HIGH,
-            "Karapace Schema Registry base URL, for example https://host:port.")
+            "Schema Registry base URL, for example https://host:port.")
         .define(
-            AUTO_REGISTER_SCHEMAS,
+            ConverterConfig.AUTO_REGISTER_SCHEMAS,
             ConfigDef.Type.BOOLEAN,
             true,
             ConfigDef.Importance.MEDIUM,
             "Whether to register schemas automatically when serializing data.")
         .define(
-            BASIC_AUTH_CREDENTIALS_SOURCE,
+            ConverterConfig.KEY_SUBJECT_NAME_STRATEGY,
+            ConfigDef.Type.STRING,
+            SubjectNameStrategy.TopicNameStrategy.name(),
+            SUBJECT_NAME_STRATEGY_VALIDATOR,
+            ConfigDef.Importance.MEDIUM,
+            subjectNameStrategyDocumentation("key"))
+        .define(
+            ConverterConfig.VALUE_SUBJECT_NAME_STRATEGY,
+            ConfigDef.Type.STRING,
+            SubjectNameStrategy.TopicNameStrategy.name(),
+            SUBJECT_NAME_STRATEGY_VALIDATOR,
+            ConfigDef.Importance.MEDIUM,
+            subjectNameStrategyDocumentation("value"))
+        .define(
+            ConverterConfig.BASIC_AUTH_CREDENTIALS_SOURCE,
             ConfigDef.Type.STRING,
             null,
             ConfigDef.Importance.MEDIUM,
-            "Source of basic authentication credentials for Karapace Schema Registry, for example USER_INFO.")
+            "Source of basic authentication credentials for the Schema Registry, for example USER_INFO.")
         .define(
-            BASIC_AUTH_USER_INFO,
+            ConverterConfig.BASIC_AUTH_USER_INFO,
             ConfigDef.Type.PASSWORD,
             null,
             ConfigDef.Importance.MEDIUM,
             "Basic authentication credentials in the form username:password. "
                 + "Used when basic.auth.credentials.source is set to USER_INFO.");
+  }
+
+  private static String subjectNameStrategyDocumentation(String role) {
+    return "Strategy used to name registry subjects for "
+        + role
+        + " converters. Defaults to TopicNameStrategy, which uses <topic>-"
+        + role
+        + "; RecordNameStrategy uses the record name; "
+        + "TopicRecordNameStrategy uses <topic>-<record name>.";
   }
 }

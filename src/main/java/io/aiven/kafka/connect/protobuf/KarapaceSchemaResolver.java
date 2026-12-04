@@ -45,14 +45,16 @@ import org.apache.kafka.connect.errors.ConnectException;
  * Apicurio {@link SchemaResolver} backed by the Karapace Schema Registry API.
  *
  * <p>On writes the schema is derived from the Protobuf message produced from the Connect schema,
- * then registered (or looked up) under {@code <topic>-key} / {@code <topic>-value}. On reads the
- * global id embedded in the payload is used to fetch the schema. Apicurio's serde classes only see
- * a normal {@link SchemaLookupResult}, so no Apicurio registry client is involved.
+ * then registered (or looked up) under a subject chosen by the configured {@link
+ * SubjectNameStrategy}. On reads the global id embedded in the payload is used to fetch the schema.
+ * Apicurio's serde classes only see a normal {@link SchemaLookupResult}, so no Apicurio registry
+ * client is involved.
  */
 final class KarapaceSchemaResolver implements SchemaResolver<ProtobufSchema, Message> {
 
   private final KarapaceRegistryClient client;
   private final boolean autoRegister;
+  private final SubjectNameStrategy subjectNameStrategy;
   private final Map<String, SchemaLookupResult<ProtobufSchema>> bySubjectAndSchema =
       new ConcurrentHashMap<>();
   private final Map<Long, SchemaLookupResult<ProtobufSchema>> byId = new ConcurrentHashMap<>();
@@ -61,9 +63,13 @@ final class KarapaceSchemaResolver implements SchemaResolver<ProtobufSchema, Mes
   private volatile SchemaParser<ProtobufSchema, Message> schemaParser =
       new ProtobufSchemaParser<>();
 
-  KarapaceSchemaResolver(KarapaceRegistryClient client, boolean autoRegister) {
+  KarapaceSchemaResolver(
+      KarapaceRegistryClient client,
+      boolean autoRegister,
+      SubjectNameStrategy subjectNameStrategy) {
     this.client = client;
     this.autoRegister = autoRegister;
+    this.subjectNameStrategy = subjectNameStrategy;
   }
 
   @Override
@@ -84,11 +90,15 @@ final class KarapaceSchemaResolver implements SchemaResolver<ProtobufSchema, Mes
     return null;
   }
 
+  /**
+   * This method does nothing, since subject naming is handled by the configured
+   * SubjectNameStrategy.
+   *
+   * @param artifactResolverStrategy
+   */
   @Override
   public void setArtifactResolverStrategy(
-      ArtifactReferenceResolverStrategy<ProtobufSchema, Message> artifactResolverStrategy) {
-    // Subject naming is handled here (TopicNameStrategy) and can be extended independently.
-  }
+      ArtifactReferenceResolverStrategy<ProtobufSchema, Message> artifactResolverStrategy) {}
 
   @Override
   public SchemaParser<ProtobufSchema, Message> getSchemaParser() {
@@ -101,13 +111,16 @@ final class KarapaceSchemaResolver implements SchemaResolver<ProtobufSchema, Mes
       throw new ConnectException("Karapace Protobuf converter requires Kafka record metadata");
     }
 
-    final ParsedSchema<ProtobufSchema> parsedSchema = schemaParser.getSchemaFromData(data);
+    final ParsedSchema<ProtobufSchema> sourceSchema = schemaParser.getSchemaFromData(data);
+    final String recordName = StandardSchemaNaming.recordName(sourceSchema);
+    final ParsedSchema<ProtobufSchema> parsedSchema = StandardSchemaNaming.normalize(sourceSchema);
     final byte[] rawSchema = parsedSchema.getRawSchema();
     if (rawSchema == null) {
       throw new ConnectException("Could not derive a Protobuf schema from the Connect record");
     }
     final String schemaText = new String(rawSchema, StandardCharsets.UTF_8);
-    final String subject = subject(metadata.getTopic(), metadata.isKey());
+    final String subject =
+        subjectNameStrategy.subject(metadata.getTopic(), metadata.isKey(), recordName);
     final String cacheKey = subject + '\u0000' + schemaText;
 
     return bySubjectAndSchema.computeIfAbsent(
@@ -180,10 +193,6 @@ final class KarapaceSchemaResolver implements SchemaResolver<ProtobufSchema, Mes
           .setParsedSchema(schemaParser.parseSchema(rawSchema, Map.of()))
           .setRawSchema(rawSchema);
     }
-  }
-
-  private static String subject(String topic, boolean isKey) {
-    return topic + (isKey ? "-key" : "-value");
   }
 
   private static SchemaLookupResult<ProtobufSchema> result(

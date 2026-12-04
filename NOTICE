@@ -6,6 +6,11 @@ This product depends on software developed by the Apicurio project
 the Apache License, Version 2.0. In particular it uses Apicurio's Protobuf
 serde, schema resolver contracts and Protobuf/Connect data mapping APIs.
 
+Only the ProtobufData classes from apicurio-registry-utils-converter are
+bundled in the Kafka Connect plugin archive. The rest of that artifact,
+including its Avro, JSON, and Serde-based Kafka Connect converters, is not
+distributed by this project.
+
 The following files were independently written for this project using the
 Apache-2.0 Apicurio APIs and behaviour as a design reference. No Apicurio
 source was copied verbatim. They carry the Apache License 2.0 header and are

@@ -24,15 +24,17 @@ but never calls an Apicurio registry:
 
 - `ProtobufConverter` – Kafka Connect `Converter` entry point.
 - `ConverterConfig` – normalises plain and `key.converter.` / `value.converter.`
-  settings and forces the wire-format options required by Karapace.
+  settings and forces the schema-registry wire-format options.
 - `KarapaceRegistryClient` – thin adapter over Confluent's Apache-2.0
   `RestService` (`POST /subjects/.../versions`, `POST /subjects/...`,
   `GET /schemas/ids/{id}`).
 - `KarapaceSchemaResolver` – Apicurio `SchemaResolver` that registers/looks up
   schemas by subject and resolves schemas by global id, with caches.
+- `SubjectNameStrategy` – maps topic, key/value role, and record name to the
+  registry subject.
 - `KarapaceProtobufSerde` – subclasses Apicurio's Protobuf serializer and
   deserializer to replace Apicurio's type-reference preamble with the message
-  indexes used by Karapace.
+  indexes used by the schema-registry wire format.
 - `MessageIndexes` – reads/writes the varint index array and selects a
   descriptor from it.
 - `ProtobufData` (Apicurio) – maps Connect `Struct`/`Schema` values to and from
@@ -59,4 +61,4 @@ top-level message". The converter writes an explicit `0` index for that case
 and reads both forms.
 
 The converter deliberately does not write any Apicurio-specific Kafka headers
-or type references; those would not be understood by Karapace clients.
+or type references; those are not part of the schema-registry wire format.

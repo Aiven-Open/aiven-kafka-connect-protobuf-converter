@@ -21,7 +21,7 @@ ${project.name}
 ======================
 
 This project provides a Kafka Connect Converter that allows [Protobuf](https://protobuf.dev/) data to be serialized into and out of Apache Kafka connectors.
-It uses the [wire format](./design.html#Wire_format) used by the  [Karapace Schema Registry](https://github.com/Aiven-Open/karapace/).
+It uses [Karapace Schema Registry](https://github.com/Aiven-Open/karapace/) to register and resolve schemas and writes records in the [schema-registry wire format](./design.html#Wire_format).
 
 This is an open source project and we welcome participation from all parties.  Please read the [Contributing](./contributing.html) and [Code of Conduct](./CODE_OF_CONDUCT.html) sections if you are interested in contributing.
 

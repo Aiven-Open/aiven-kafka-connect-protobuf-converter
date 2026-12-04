@@ -14,7 +14,7 @@
   <version>0.1.0-SNAPSHOT</version>
   <packaging>jar</packaging>
   <name>Aiven Kafka Connect Protobuf converter</name>
-  <description>A Kafka Connect Converter for Protobuf that talks to Karapace through the Karapace Schema Registry REST API and writes the Protobuf wire format used by Karapace. Karapace is the only supported registry.</description>
+  <description>A Kafka Connect Converter for Protobuf that uses Karapace Schema Registry to register and resolve schemas. It writes Protobuf records in the schema-registry wire format. API-compatible registries may also work, but Karapace is the tested and supported reference for this project.</description>
   <url>https://github.com/Aiven-Open/aiven-kafka-connect-protobuf-converter</url>
 
   <licenses>
@@ -89,11 +89,14 @@
   </dependencyManagement>
 
   <dependencies>
-    <!-- Connect <-> Protobuf mapping (Apache-2.0). -->
+    <!-- Connect <-> Protobuf mapping (Apache-2.0). Only ProtobufData is used at runtime;
+         the build extracts that class into this project's jar so the dependency's Avro, JSON,
+         and other Converter implementations are not exposed to Kafka Connect plugin scanning. -->
     <dependency>
       <groupId>io.apicurio</groupId>
       <artifactId>apicurio-registry-utils-converter</artifactId>
       <version>${apicurio.version}</version>
+      <scope>provided</scope>
       <exclusions>
         <!-- Only ProtobufData is used; Avro/JSON converters are not needed. -->
         <exclusion>
@@ -183,6 +186,38 @@
       <scope>provided</scope>
     </dependency>
 
+    <!-- Aiven ConfigDef extensions and validators (Apache-2.0). -->
+    <dependency>
+      <groupId>io.aiven.commons</groupId>
+      <artifactId>kafka-config</artifactId>
+      <version>${aiven.kafka.config.version}</version>
+      <exclusions>
+        <!-- Only the ConfigDef validators are used at runtime; the site documentation
+             tooling (Velocity, Maven artifact parsing, bean utilities) is not needed
+             in the Connect plugin and is supplied to the site plugin separately. -->
+        <exclusion>
+          <groupId>io.aiven.commons</groupId>
+          <artifactId>common-util</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>org.apache.maven</groupId>
+          <artifactId>maven-artifact</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>org.apache.velocity.tools</groupId>
+          <artifactId>velocity-tools-generic</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>commons-io</groupId>
+          <artifactId>commons-io</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>org.apache.commons</groupId>
+          <artifactId>commons-text</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
@@ -229,6 +264,36 @@
       <plugin>
         <groupId>org.apache.rat</groupId>
         <artifactId>apache-rat-plugin</artifactId>
+      </plugin>
+      <!--
+        Keep only Apicurio's Connect <-> Protobuf mapping class. Pulling in the whole
+        apicurio-registry-utils-converter JAR would also put its Avro, JSON, and Serde-based
+        Converter implementations on the Kafka Connect plugin path.
+      -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>extract-protobuf-data</id>
+            <goals>
+              <goal>unpack</goal>
+            </goals>
+            <phase>process-classes</phase>
+            <configuration>
+              <artifactItems>
+                <artifactItem>
+                  <groupId>io.apicurio</groupId>
+                  <artifactId>apicurio-registry-utils-converter</artifactId>
+                  <version>${apicurio.version}</version>
+                  <type>jar</type>
+                  <includes>io/apicurio/registry/utils/converter/protobuf/**</includes>
+                  <outputDirectory>${project.build.outputDirectory}</outputDirectory>
+                </artifactItem>
+              </artifactItems>
+            </configuration>
+          </execution>
+        </executions>
       </plugin>
       <!-- Produces a Kafka Connect plugin ZIP with all runtime dependencies. -->
       <plugin>

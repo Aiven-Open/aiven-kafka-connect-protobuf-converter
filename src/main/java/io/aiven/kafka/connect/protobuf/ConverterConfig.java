@@ -27,12 +27,12 @@ import org.apache.kafka.common.config.ConfigException;
  * <p>Kafka Connect passes the worker configuration plus converter-specific properties to {@code
  * Converter.configure}. Converters accept unprefixed keys such as {@code schema.registry.url} and
  * {@code basic.auth.credentials.source}; in a worker those keys are normally written as {@code
- * key.converter.*} or {@code value.converter.*}. Both forms are accepted here, with the
- * role-specific (prefixed) form taking precedence.
+ * key.converter.*} or {@code value.converter.*}. Both forms are accepted here, with the prefixed
+ * form taking precedence.
  */
 public final class ConverterConfig extends AbstractConfig {
 
-  /** Configuration key for the Karapace Schema Registry base URL. */
+  /** Configuration key for the Schema Registry base URL. */
   public static final String SCHEMA_REGISTRY_URL = "schema.registry.url";
 
   /** Configuration key for the source of basic authentication credentials. */
@@ -44,6 +44,12 @@ public final class ConverterConfig extends AbstractConfig {
   /** Configuration key controlling whether schemas are registered automatically. */
   public static final String AUTO_REGISTER_SCHEMAS = "auto.register.schemas";
 
+  /** Configuration key selecting how key subjects are named in the registry. */
+  public static final String KEY_SUBJECT_NAME_STRATEGY = "key.subject.name.strategy";
+
+  /** Configuration key selecting how value subjects are named in the registry. */
+  public static final String VALUE_SUBJECT_NAME_STRATEGY = "value.subject.name.strategy";
+
   private static final String USE_ID = "apicurio.registry.use-id";
   private static final String SEND_TYPE_REF = "apicurio.registry.serde.send-type-ref";
   private static final String READ_TYPE_REF = "apicurio.registry.serde.read-type-ref";
@@ -52,21 +58,22 @@ public final class ConverterConfig extends AbstractConfig {
   private static final String VALIDATION_ENABLED = "apicurio.registry.serde.validation-enabled";
   private static final String IS_KEY = "apicurio.registry.is-key";
 
-  private static final ConfigDef CONFIG_DEF = configDef();
-
   private final String schemaRegistryUrl;
   private final boolean autoRegisterSchemas;
+  private final SubjectNameStrategy subjectNameStrategy;
   private final Map<String, Object> clientConfigs;
   private final Map<String, Object> serdeConfigs;
 
   private ConverterConfig(
       String schemaRegistryUrl,
       boolean autoRegisterSchemas,
+      SubjectNameStrategy subjectNameStrategy,
       Map<String, Object> clientConfigs,
       Map<String, Object> serdeConfigs) {
-    super(CONFIG_DEF, serdeConfigs, false);
+    super(new ProtobufConfigDef(), serdeConfigs, false);
     this.schemaRegistryUrl = schemaRegistryUrl;
     this.autoRegisterSchemas = autoRegisterSchemas;
+    this.subjectNameStrategy = subjectNameStrategy;
     this.clientConfigs = clientConfigs;
     this.serdeConfigs = serdeConfigs;
   }
@@ -101,7 +108,7 @@ public final class ConverterConfig extends AbstractConfig {
         });
 
     // Validate and parse the public configuration keys via ConfigDef.
-    final AbstractConfig parsed = new AbstractConfig(CONFIG_DEF, normalised, false);
+    final AbstractConfig parsed = new AbstractConfig(configDef(), normalised, false);
 
     final String schemaRegistryUrl = parsed.getString(SCHEMA_REGISTRY_URL);
     if (schemaRegistryUrl == null || schemaRegistryUrl.isBlank()) {
@@ -120,9 +127,9 @@ public final class ConverterConfig extends AbstractConfig {
     asString(clientConfigs, BASIC_AUTH_USER_INFO);
 
     final Map<String, Object> serdeConfigs = new HashMap<>(normalised);
-    // Force the Protobuf wire format used by Karapace: [0x00][4-byte id][message indexes][payload].
-    // Apicurio defaults include a length-delimited type reference, which Karapace readers
-    // do not understand.
+    // Force the schema-registry wire format: [0x00][4-byte id][message indexes][payload].
+    // Apicurio defaults include a length-delimited type reference, which readers of that format
+    // do not use.
     serdeConfigs.put(USE_ID, "globalId");
     serdeConfigs.put(SEND_TYPE_REF, "false");
     serdeConfigs.put(READ_TYPE_REF, "false");
@@ -132,8 +139,14 @@ public final class ConverterConfig extends AbstractConfig {
     serdeConfigs.put(IS_KEY, isKey);
 
     final boolean autoRegister = parsed.getBoolean(AUTO_REGISTER_SCHEMAS);
+    // Already validated by the ConfigDef's EnumValidator.
+    final String subjectNameStrategyKey =
+        isKey ? KEY_SUBJECT_NAME_STRATEGY : VALUE_SUBJECT_NAME_STRATEGY;
+    final SubjectNameStrategy subjectNameStrategy =
+        SubjectNameStrategy.valueOf(parsed.getString(subjectNameStrategyKey));
 
-    return new ConverterConfig(schemaRegistryUrl.trim(), autoRegister, clientConfigs, serdeConfigs);
+    return new ConverterConfig(
+        schemaRegistryUrl.trim(), autoRegister, subjectNameStrategy, clientConfigs, serdeConfigs);
   }
 
   private static void asString(Map<String, Object> configs, String key) {
@@ -149,6 +162,10 @@ public final class ConverterConfig extends AbstractConfig {
 
   boolean autoRegisterSchemas() {
     return autoRegisterSchemas;
+  }
+
+  SubjectNameStrategy subjectNameStrategy() {
+    return subjectNameStrategy;
   }
 
   Map<String, Object> clientConfigs() {
