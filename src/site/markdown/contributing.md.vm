@@ -141,6 +141,10 @@ used by Karapace. It verifies:
 
 The suite runs entirely in-JVM; no external registry is required.
 
+`mvn verify` also loads and configures the converter from the assembled plugin
+ZIP in an isolated class loader, without the provided Apicurio converter JAR
+from the test classpath.
+
 Please ensure that any code passes `mvn clean verify` before submitting it.
 
 Static checking and Linting

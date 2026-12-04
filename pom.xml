@@ -245,6 +245,23 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>test-plugin-package</id>
+            <goals>
+              <goal>test</goal>
+            </goals>
+            <phase>integration-test</phase>
+            <configuration>
+              <includes>
+                <include>**/PluginPackageIT.java</include>
+              </includes>
+              <systemPropertyVariables>
+                <plugin.archive>${project.build.directory}/${project.build.finalName}.zip</plugin.archive>
+              </systemPropertyVariables>
+            </configuration>
+          </execution>
+        </executions>
       </plugin>
 
       <plugin>
@@ -289,6 +306,8 @@
                   <type>jar</type>
                   <includes>io/apicurio/registry/utils/converter/protobuf/**</includes>
                   <outputDirectory>${project.build.outputDirectory}</outputDirectory>
+                  <!-- Compilation can clear these classes without removing the unpack marker. -->
+                  <overWrite>true</overWrite>
                 </artifactItem>
               </artifactItems>
             </configuration>
