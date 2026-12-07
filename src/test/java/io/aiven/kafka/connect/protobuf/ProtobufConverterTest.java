@@ -24,12 +24,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.protobuf.ByteString;
 import com.google.protobuf.DescriptorProtos.DescriptorProto;
 import com.google.protobuf.DescriptorProtos.FieldDescriptorProto;
+import com.google.protobuf.DescriptorProtos.FieldDescriptorProto.Label;
+import com.google.protobuf.DescriptorProtos.FieldDescriptorProto.Type;
 import com.google.protobuf.DescriptorProtos.FileDescriptorProto;
 import com.google.protobuf.Descriptors.Descriptor;
+import com.google.protobuf.Descriptors.DescriptorValidationException;
 import com.google.protobuf.Descriptors.FileDescriptor;
+import com.google.protobuf.DynamicMessage;
+import com.google.protobuf.Empty;
 import com.google.protobuf.Message;
+import com.google.protobuf.StringValue;
+import com.google.protobuf.Timestamp;
+import com.google.protobuf.TimestampProto;
+import com.google.protobuf.WrappersProto;
 import io.apicurio.registry.resolver.ParsedSchema;
 import io.apicurio.registry.resolver.ParsedSchemaImpl;
 import io.apicurio.registry.serde.protobuf.ProtobufSchemaParser;
@@ -405,13 +415,13 @@ class ProtobufConverterTest {
   }
 
   @Test
-  void readsKarapacePayloadWithOmittedMessageIndexes() {
+  void readsKarapacePayloadWithOmittedMessageIndexes() throws IOException {
     converter.configure(config(false), false);
     registry.preRegister("users-value", "com.example.User", "name");
 
     // The Protobuf wire format used by Karapace permits an empty message-indexes array,
     // meaning "first top-level message".
-    final byte[] bytes = {0, 0, 0, 0, 1, 0, 0x0a, 0x03, 0x41, 0x64, 0x61};
+    final byte[] bytes = wire(1, List.of(), stringMessage("User", "name", "Ada"));
 
     final SchemaAndValue decoded = converter.toConnectData("users", bytes);
     final Schema schema =
@@ -419,6 +429,406 @@ class ProtobufConverterTest {
     assertEquals(schema, decoded.schema());
     assertEquals("Ada", ((Struct) decoded.value()).getString("name"));
     assertEquals(List.of("GET /schemas/ids/1"), registry.requestPaths());
+  }
+
+  @Test
+  void readsReferencedSchemasRecursivelyWithWellKnownTypes() throws IOException {
+    converter.configure(config(false), false);
+    registry.addSchema(
+        1,
+        """
+        syntax = "proto3";
+        package common;
+        import "imports/header.proto";
+        import "imports/unused.proto";
+        import "google/protobuf/wrappers.proto";
+        import "google/protobuf/timestamp.proto";
+        message Unrelated { string ignored = 1; }
+        message Event {
+          optional string name = 1;
+          common.Header header = 2;
+          google.protobuf.StringValue label = 3;
+          google.protobuf.Timestamp timestamp = 4;
+        }
+        """,
+        List.of(
+            reference("imports/header.proto", "header/subject", 2),
+            reference("imports/unused.proto", "unused", 1)));
+    registry.addVersion(
+        "header/subject",
+        2,
+        """
+        syntax = "proto3";
+        package common;
+        import "imports/detail.proto";
+        message Header { Detail detail = 1; }
+        """,
+        List.of(reference("imports/detail.proto", "detail", 3)));
+    registry.addVersion(
+        "detail",
+        3,
+        """
+        syntax = "proto3";
+        package common;
+        message Detail { string id = 1; }
+        """,
+        List.of());
+    registry.addVersion(
+        "unused",
+        1,
+        """
+        syntax = "proto3";
+        package other;
+        enum Unused { UNKNOWN = 0; }
+        """,
+        List.of());
+
+    final FileDescriptor file =
+        protoFile(
+            "event.proto",
+            "common",
+            List.of(WrappersProto.getDescriptor(), TimestampProto.getDescriptor()),
+            messageType("Unrelated", field("ignored", 1, Type.TYPE_STRING)),
+            messageType(
+                "Event",
+                field("name", 1, Type.TYPE_STRING),
+                field("header", 2, ".common.Header"),
+                field("label", 3, ".google.protobuf.StringValue"),
+                field("timestamp", 4, ".google.protobuf.Timestamp")),
+            messageType("Header", field("detail", 1, ".common.Detail")),
+            messageType("Detail", field("id", 1, Type.TYPE_STRING)));
+    final byte[] bytes =
+        wire(
+            1,
+            dynamic(
+                file.findMessageTypeByName("Event"),
+                "name",
+                "Ada",
+                "header",
+                dynamic(
+                    file.findMessageTypeByName("Header"),
+                    "detail",
+                    dynamic(file.findMessageTypeByName("Detail"), "id", "X")),
+                "label",
+                StringValue.of("Y"),
+                "timestamp",
+                Timestamp.newBuilder().setSeconds(42).build()));
+    final SchemaAndValue decoded = converter.toConnectData("events", bytes);
+    final Struct event = (Struct) decoded.value();
+    assertEquals("Ada", event.getString("name"));
+    assertTrue(decoded.schema().field("name").schema().isOptional());
+    assertEquals("X", event.getStruct("header").getStruct("detail").getString("id"));
+    assertEquals("Y", event.getStruct("label").getString("value"));
+    assertEquals(42L, event.getStruct("timestamp").getInt64("seconds"));
+    converter.toConnectData("events", bytes);
+    assertEquals(
+        List.of(
+            "GET /schemas/ids/1",
+            "GET /subjects/header%2Fsubject/versions/2",
+            "GET /subjects/detail/versions/3",
+            "GET /subjects/unused/versions/1"),
+        registry.requestPaths());
+  }
+
+  @Test
+  void fetchesSharedReferencesOnceAcrossSchemas() throws IOException {
+    converter.configure(config(false), false);
+    registry.addSchema(
+        1,
+        """
+        syntax = "proto3";
+        package common;
+        import "imports/header.proto";
+        message First { common.Header header = 1; }
+        """,
+        List.of(reference("imports/header.proto", "header/subject", 2)));
+    registry.addSchema(
+        2,
+        """
+        syntax = "proto3";
+        package common;
+        import "imports/header.proto";
+        message Second { common.Header header = 1; }
+        """,
+        List.of(reference("imports/header.proto", "header/subject", 2)));
+    registry.addVersion(
+        "header/subject",
+        2,
+        """
+        syntax = "proto3";
+        package common;
+        import "imports/detail.proto";
+        message Header { Detail detail = 1; }
+        """,
+        List.of(reference("imports/detail.proto", "detail", 3)));
+    registry.addVersion(
+        "detail",
+        3,
+        """
+        syntax = "proto3";
+        package common;
+        message Detail { string id = 1; }
+        """,
+        List.of());
+
+    final FileDescriptor file =
+        protoFile(
+            "events.proto",
+            "common",
+            List.of(),
+            messageType("First", field("header", 1, ".common.Header")),
+            messageType("Second", field("header", 1, ".common.Header")),
+            messageType("Header", field("detail", 1, ".common.Detail")),
+            messageType("Detail", field("id", 1, Type.TYPE_STRING)));
+    final Message header =
+        dynamic(
+            file.findMessageTypeByName("Header"),
+            "detail",
+            dynamic(file.findMessageTypeByName("Detail"), "id", "X"));
+    for (int id = 1; id <= 2; id++) {
+      final byte[] bytes =
+          wire(
+              id,
+              List.of(0),
+              dynamic(file.findMessageTypeByName(id == 1 ? "First" : "Second"), "header", header));
+      final Struct decoded = (Struct) converter.toConnectData("events", bytes).value();
+      assertEquals("X", decoded.getStruct("header").getStruct("detail").getString("id"));
+    }
+    assertEquals(
+        List.of(
+            "GET /schemas/ids/1",
+            "GET /subjects/header%2Fsubject/versions/2",
+            "GET /subjects/detail/versions/3",
+            "GET /schemas/ids/2"),
+        registry.requestPaths());
+  }
+
+  @Test
+  void readsHeaderReferencesWithOneofAndUnusedMetadataImports() throws IOException {
+    converter.configure(config(false), false);
+    registry.addSchema(
+        1,
+        """
+        syntax = "proto3";
+        package example.events;
+        import "proto/shared/header.proto";
+        import "proto/shared/metadata.proto";
+        import "proto/shared/rules.proto";
+        import "google/protobuf/wrappers.proto";
+        import "google/protobuf/timestamp.proto";
+        option java_package = "org.example.events";
+        option go_package = "example.org/schemas/events";
+        message EventRecord {
+          reserved 1001 to 1100;
+          .google.protobuf.StringValue event_id = 1;
+          .google.protobuf.Timestamp timestamp = 2;
+          .example.shared.TraceHeader header = 1000;
+        }
+        """,
+        List.of(
+            reference("proto/shared/header.proto", "proto/shared/header.proto", 2),
+            reference("proto/shared/metadata.proto", "proto/shared/metadata.proto", 1),
+            reference("proto/shared/rules.proto", "proto/shared/rules.proto", 1)));
+    registry.addVersion(
+        "proto/shared/header.proto",
+        2,
+        """
+        syntax = "proto3";
+        package example.shared;
+        import "google/protobuf/wrappers.proto";
+        import "google/protobuf/timestamp.proto";
+        import "proto/shared/sequence.proto";
+        import "proto/shared/origin.proto";
+        option go_package = "example.org/schemas/shared";
+        message TraceHeader {
+          .google.protobuf.StringValue trace_id = 2;
+          .google.protobuf.Timestamp created_at = 4;
+          .example.shared.Sequence sequence = 5;
+          .example.shared.Origin origin = 6;
+          oneof identity { string source = 1; }
+        }
+        message Envelope {
+          reserved 1001 to 1100;
+          .example.shared.TraceHeader header = 1000;
+        }
+        """,
+        List.of(
+            reference("proto/shared/sequence.proto", "proto/shared/sequence.proto", 1),
+            reference("proto/shared/origin.proto", "proto/shared/origin.proto", 1)));
+    registry.addVersion(
+        "proto/shared/sequence.proto",
+        1,
+        """
+        syntax = "proto3";
+        package example.shared;
+        option java_multiple_files = true;
+        option go_package = "example.org/schemas/shared";
+        message Sequence {
+          bytes token = 1;
+          uint32 index = 2;
+          uint32 count = 3;
+        }
+        """,
+        List.of());
+    registry.addVersion(
+        "proto/shared/origin.proto",
+        1,
+        """
+        syntax = "proto3";
+        package example.shared;
+        import "google/protobuf/wrappers.proto";
+        option java_multiple_files = true;
+        option go_package = "example.org/schemas/shared";
+        message Origin {
+          .google.protobuf.Int32Value instance = 1;
+          .google.protobuf.StringValue service = 2;
+        }
+        """,
+        List.of());
+    registry.addVersion(
+        "proto/shared/metadata.proto",
+        1,
+        """
+        syntax = "proto3";
+        package example.metadata;
+        import "google/protobuf/descriptor.proto";
+        option java_package = "org.example.metadata";
+        option java_outer_classname = "Metadata";
+        message Attribute {}
+        enum Category { UNKNOWN = 0; GENERAL = 1; }
+        """,
+        List.of());
+    registry.addVersion(
+        "proto/shared/rules.proto",
+        1,
+        """
+        syntax = "proto3";
+        package example.rules;
+        import "google/protobuf/descriptor.proto";
+        option java_package = "org.example.rules";
+        message Rule {}
+        """,
+        List.of());
+
+    final FileDescriptor file =
+        protoFile(
+            "events.proto",
+            "example.shared",
+            List.of(WrappersProto.getDescriptor()),
+            messageType(
+                "EventRecord",
+                field("event_id", 1, ".google.protobuf.StringValue"),
+                field("header", 1000, ".example.shared.TraceHeader")),
+            messageType(
+                "TraceHeader",
+                field("source", 1, Type.TYPE_STRING),
+                field("trace_id", 2, ".google.protobuf.StringValue"),
+                field("sequence", 5, ".example.shared.Sequence"),
+                field("origin", 6, ".example.shared.Origin")),
+            messageType(
+                "Sequence",
+                field("token", 1, Type.TYPE_BYTES),
+                field("index", 2, Type.TYPE_UINT32),
+                field("count", 3, Type.TYPE_UINT32)),
+            messageType("Origin", field("service", 2, ".google.protobuf.StringValue")));
+    final byte[] bytes =
+        wire(
+            1,
+            dynamic(
+                file.findMessageTypeByName("EventRecord"),
+                "event_id",
+                StringValue.of("E"),
+                "header",
+                dynamic(
+                    file.findMessageTypeByName("TraceHeader"),
+                    "source",
+                    "P",
+                    "trace_id",
+                    StringValue.of("A"),
+                    "sequence",
+                    dynamic(
+                        file.findMessageTypeByName("Sequence"),
+                        "token",
+                        ByteString.copyFrom(new byte[] {127}),
+                        "index",
+                        2,
+                        "count",
+                        3),
+                    "origin",
+                    dynamic(
+                        file.findMessageTypeByName("Origin"), "service", StringValue.of("B")))));
+    final Struct event = (Struct) converter.toConnectData("events", bytes).value();
+    assertEquals("E", event.getStruct("event_id").getString("value"));
+    final Struct header = event.getStruct("header");
+    assertEquals("P", header.getString("source"));
+    assertEquals("A", header.getStruct("trace_id").getString("value"));
+    assertEquals("B", header.getStruct("origin").getStruct("service").getString("value"));
+    final Struct sequence = header.getStruct("sequence");
+    assertEquals(2, sequence.getInt32("index"));
+    assertEquals(3, sequence.getInt32("count"));
+    assertEquals(127, sequence.getBytes("token")[0]);
+  }
+
+  @Test
+  void failsWhenReferenceIsMissingOrCyclic() throws IOException {
+    converter.configure(config(false), false);
+    registry.addSchema(
+        1,
+        "syntax = \"proto3\"; message Event {}",
+        List.of(reference("missing.proto", "missing", 1)));
+    final byte[] bytes = wire(1, Empty.getDefaultInstance());
+    final RuntimeException missing =
+        assertThrows(RuntimeException.class, () -> converter.toConnectData("events", bytes));
+    assertTrue(
+        missing.toString().contains("missing")
+            || missing.getCause().toString().contains("missing"));
+
+    registry.addVersion(
+        "missing",
+        1,
+        "syntax = \"proto3\"; message Missing {}",
+        List.of(reference("missing.proto", "missing", 1)));
+    final RuntimeException cyclic =
+        assertThrows(RuntimeException.class, () -> converter.toConnectData("events", bytes));
+    assertTrue(
+        cyclic.toString().contains("Circular")
+            || cyclic.getCause().toString().contains("Circular"));
+  }
+
+  @Test
+  void readsReferencesContainingCustomFieldOptions() throws IOException {
+    converter.configure(config(false), false);
+    registry.addSchema(
+        1,
+        """
+        syntax = "proto3";
+        package example;
+        import "validation.proto";
+        message Event {
+          string name = 1 [(validation.required) = true];
+        }
+        """,
+        List.of(reference("validation.proto", "validation", 1)));
+    registry.addVersion(
+        "validation",
+        1,
+        """
+        syntax = "proto3";
+        package validation;
+        import "google/protobuf/descriptor.proto";
+        extend google.protobuf.FieldOptions {
+          bool required = 51001;
+        }
+        """,
+        List.of());
+
+    final byte[] bytes = wire(1, stringMessage("Event", "name", "Ada"));
+    final Struct event = (Struct) converter.toConnectData("events", bytes).value();
+    assertEquals("Ada", event.getString("name"));
+  }
+
+  private static Map<String, Object> reference(String name, String subject, int version) {
+    return Map.of("name", name, "subject", subject, "version", version);
   }
 
   @Test
@@ -509,6 +919,76 @@ class ProtobufConverterTest {
     assertTrue(error.getMessage().contains(ConverterConfig.SCHEMA_REGISTRY_URL));
   }
 
+  private static byte[] wire(int id, Message message) throws IOException {
+    return wire(id, MessageIndexes.fromDescriptor(message.getDescriptorForType()), message);
+  }
+
+  private static byte[] wire(int id, List<Integer> indexes, Message message) throws IOException {
+    final ByteArrayOutputStream out = new ByteArrayOutputStream();
+    out.write(0);
+    out.write(ByteBuffer.allocate(Integer.BYTES).putInt(id).array());
+    MessageIndexes.write(indexes, out);
+    message.writeTo(out);
+    return out.toByteArray();
+  }
+
+  private static Message stringMessage(String messageName, String fieldName, String value) {
+    final FileDescriptor file =
+        protoFile(
+            messageName + ".proto",
+            "example",
+            List.of(),
+            messageType(messageName, field(fieldName, 1, Type.TYPE_STRING)));
+    return dynamic(file.findMessageTypeByName(messageName), fieldName, value);
+  }
+
+  private static FileDescriptor protoFile(
+      String name,
+      String protoPackage,
+      List<FileDescriptor> dependencies,
+      DescriptorProto... types) {
+    final FileDescriptorProto.Builder file =
+        FileDescriptorProto.newBuilder().setName(name).setPackage(protoPackage).setSyntax("proto3");
+    dependencies.forEach(dependency -> file.addDependency(dependency.getName()));
+    for (DescriptorProto type : types) {
+      file.addMessageType(type);
+    }
+    try {
+      return FileDescriptor.buildFrom(file.build(), dependencies.toArray(FileDescriptor[]::new));
+    } catch (DescriptorValidationException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private static DescriptorProto messageType(String name, FieldDescriptorProto.Builder... fields) {
+    final DescriptorProto.Builder type = DescriptorProto.newBuilder().setName(name);
+    for (FieldDescriptorProto.Builder field : fields) {
+      type.addField(field);
+    }
+    return type.build();
+  }
+
+  private static FieldDescriptorProto.Builder field(String name, int number, Type type) {
+    return FieldDescriptorProto.newBuilder()
+        .setName(name)
+        .setNumber(number)
+        .setType(type)
+        .setLabel(Label.LABEL_OPTIONAL);
+  }
+
+  private static FieldDescriptorProto.Builder field(String name, int number, String messageType) {
+    return field(name, number, Type.TYPE_MESSAGE).setTypeName(messageType);
+  }
+
+  private static Message dynamic(Descriptor descriptor, Object... fieldsAndValues) {
+    final DynamicMessage.Builder message = DynamicMessage.newBuilder(descriptor);
+    for (int i = 0; i < fieldsAndValues.length; i += 2) {
+      message.setField(
+          descriptor.findFieldByName((String) fieldsAndValues[i]), fieldsAndValues[i + 1]);
+    }
+    return message.build();
+  }
+
   private Map<String, Object> config(boolean isKey) {
     final Map<String, Object> configs = new HashMap<>();
     configs.put(ConverterConfig.SCHEMA_REGISTRY_URL, registry.url());
@@ -522,6 +1002,9 @@ class ProtobufConverterTest {
     private final AtomicInteger nextId = new AtomicInteger(1);
     private final Map<String, Integer> ids = new ConcurrentHashMap<>();
     private final Map<Integer, String> schemas = new ConcurrentHashMap<>();
+    private final Map<Integer, List<Map<String, Object>>> referencesById =
+        new ConcurrentHashMap<>();
+    private final Map<String, Map<String, Object>> versions = new ConcurrentHashMap<>();
     private final Map<String, String> schemasBySubject = new ConcurrentHashMap<>();
     private final List<String> requestPaths = new CopyOnWriteArrayList<>();
     private volatile String lastAuthorization;
@@ -558,6 +1041,12 @@ class ProtobufConverterTest {
       final String[] parts = path.split("/");
       // /subjects/{subject}/versions or /subjects/{subject}
       final String subject = URLDecoder.decode(parts[2], StandardCharsets.UTF_8);
+      if ("GET".equals(request.getMethod()) && parts.length == 5) {
+        final Map<String, Object> version = versions.get(subject + '\u0000' + parts[4]);
+        return version == null
+            ? json(404, Map.of("error_code", 40402, "message", "Version not found"))
+            : json(200, version);
+      }
       final boolean register = parts.length > 3 && "versions".equals(parts[3]);
       final JsonNode body = JSON.readTree(request.getBody().readUtf8());
       final String schema = body.path("schema").asText();
@@ -595,7 +1084,39 @@ class ProtobufConverterTest {
       if (schema == null) {
         return json(404, Map.of("error_code", 40403, "message", "Schema not found"));
       }
-      return json(200, Map.of("schemaType", "PROTOBUF", "schema", schema));
+      return json(
+          200,
+          Map.of(
+              "schemaType",
+              "PROTOBUF",
+              "schema",
+              schema,
+              "references",
+              referencesById.getOrDefault(id, List.of())));
+    }
+
+    private void addSchema(int id, String schema, List<Map<String, Object>> references) {
+      schemas.put(id, schema);
+      referencesById.put(id, references);
+    }
+
+    private void addVersion(
+        String subject, int version, String schema, List<Map<String, Object>> references) {
+      versions.put(
+          subject + '\u0000' + version,
+          Map.of(
+              "subject",
+              subject,
+              "version",
+              version,
+              "id",
+              version,
+              "schemaType",
+              "PROTOBUF",
+              "schema",
+              schema,
+              "references",
+              references));
     }
 
     private void record(RecordedRequest request) {

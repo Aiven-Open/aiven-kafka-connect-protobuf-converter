@@ -27,9 +27,10 @@ but never calls an Apicurio registry:
   settings and forces the schema-registry wire-format options.
 - `KarapaceRegistryClient` – thin adapter over Confluent's Apache-2.0
   `RestService` (`POST /subjects/.../versions`, `POST /subjects/...`,
-  `GET /schemas/ids/{id}`).
+  `GET /schemas/ids/{id}`, `GET /subjects/{subject}/versions/{version}`).
 - `KarapaceSchemaResolver` – Apicurio `SchemaResolver` that registers/looks up
-  schemas by subject and resolves schemas by global id, with caches.
+  schemas by subject and resolves schemas by global id, recursively fetching
+  referenced schemas by subject and version, with caches.
 - `SubjectNameStrategy` – maps topic, key/value role, and record name to the
   registry subject.
 - `KarapaceProtobufSerde` – subclasses Apicurio's Protobuf serializer and

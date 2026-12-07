@@ -28,8 +28,7 @@ import org.apache.kafka.connect.errors.ConnectException;
 /**
  * Thin adapter over Confluent's Apache-2.0 REST client for the Karapace Schema Registry API.
  *
- * <p>Only the two operations needed by the converter are used: register/look up a schema under a
- * subject and fetch a schema by its global id.
+ * <p>Registers and looks up schemas, and fetches schemas by global id or subject and version.
  */
 final class KarapaceRegistryClient implements Closeable {
 
@@ -86,6 +85,27 @@ final class KarapaceRegistryClient implements Closeable {
       return schema;
     } catch (IOException | RestClientException e) {
       throw new ConnectException("Failed to fetch schema " + id + ": " + e.getMessage(), e);
+    }
+  }
+
+  Schema getSchemaByVersion(String subject, int version) {
+    try {
+      final Schema schema = restService.getVersion(subject, version);
+      final String schemaType = schema.getSchemaType();
+      if (schemaType != null && !SCHEMA_TYPE.equalsIgnoreCase(schemaType)) {
+        throw new ConnectException(
+            "Schema '"
+                + subject
+                + "' version "
+                + version
+                + " has type '"
+                + schemaType
+                + "', expected 'PROTOBUF'");
+      }
+      return schema;
+    } catch (IOException | RestClientException e) {
+      throw new ConnectException(
+          "Failed to fetch schema '" + subject + "' version " + version + ": " + e.getMessage(), e);
     }
   }
 
