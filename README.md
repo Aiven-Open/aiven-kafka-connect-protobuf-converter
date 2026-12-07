@@ -31,8 +31,9 @@ This converter is designed for Karapace and aligns in part with the behavior of 
 Complete documentation can be found on our documentation site: [https://aiven-open.github.io/aiven-kafka-connect-protobuf-converter/](https://aiven-open.github.io/aiven-kafka-connect-protobuf-converter/)
 
 Status: initial version supporting a minimal use case (see Scope and roadmap
-below). The project targets Java 17; run `mvn clean package` (or `mvn clean
-test`) to build the JAR and execute the mock-registry test suite.
+below). With JDK 17 or newer installed, run `./mvnw -B clean package` to build
+the JAR and execute the mock-registry test suite. The Maven Wrapper downloads
+Maven on first use; a separate Maven installation is not required.
 
 ## Scope and roadmap
 

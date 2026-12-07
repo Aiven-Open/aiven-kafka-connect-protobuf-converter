@@ -43,10 +43,10 @@ jobs:
           
       - name: Extract version info
         run: |
-          export version=$(mvn -q -Dexec.executable=echo -Dexec.args='${project.version}' --non-recursive exec:exec);
+          export version=$(./mvnw -q -Dexec.executable=echo -Dexec.args='${project.version}' --non-recursive exec:exec);
           echo "version=${version}" >> $GITHUB_OUTPUT;
-          echo "java_version=$(mvn -q -Dexec.executable=echo -Dexec.args='${jdk.version}' --non-recursive exec:exec)" >> $GITHUB_OUTPUT;
-          export release_version=$(mvn -q -Dexec.executable=echo -Dexec.args='${latestRelease}' --non-recursive exec:exec);
+          echo "java_version=$(./mvnw -q -Dexec.executable=echo -Dexec.args='${jdk.version}' --non-recursive exec:exec)" >> $GITHUB_OUTPUT;
+          export release_version=$(./mvnw -q -Dexec.executable=echo -Dexec.args='${latestRelease}' --non-recursive exec:exec);
           if [[ "${release_version}" == "${version}" ]]
           then
             echo "Creating draft release for ${release_version}"
@@ -98,7 +98,7 @@ jobs:
             }]
 
       - name: Publish ${{ steps.project.outputs.release_version }}
-        run: mvn -P sign -P publish -e -B -V -ntp -Dgpg.signer=bc deploy
+        run: ./mvnw -P sign -P publish -e -B -V -ntp -Dgpg.signer=bc deploy
         env:
           MAVEN_GPG_KEY: ${{ secrets.GPG_KEY }}
           MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSWORD }}

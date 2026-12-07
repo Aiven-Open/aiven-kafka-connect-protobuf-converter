@@ -59,8 +59,8 @@ jobs:
 
       - name: Extract version info
         run: |
-          echo "version=$(mvn -q -Dexec.executable=echo -Dexec.args='${project.version}' --non-recursive exec:exec)" >> $GITHUB_OUTPUT;
-          echo "java_version=$(mvn -q -Dexec.executable=echo -Dexec.args='${jdk.version}' --non-recursive exec:exec)" >> $GITHUB_OUTPUT;
+          echo "version=$(./mvnw -q -Dexec.executable=echo -Dexec.args='${project.version}' --non-recursive exec:exec)" >> $GITHUB_OUTPUT;
+          echo "java_version=$(./mvnw -q -Dexec.executable=echo -Dexec.args='${jdk.version}' --non-recursive exec:exec)" >> $GITHUB_OUTPUT;
           echo "# DO NOT SQUASH COMMITS" >  /tmp/release_body.txt
           if [[ `grep -c "^## " CHANGE_LOG.md` -gt 1 ]]
           then
@@ -81,14 +81,14 @@ jobs:
         run: |
           git config --local user.name "GitHub Action"
           git config --local user.email "action@github.com"
-          mvn -e -B -V -ntp versions:set versions:update-child-modules versions:set-property -Dproperty=latestRelease -DgenerateBackupPoms=false -DnewVersion=${{ github.event.inputs.release_version }} 
-          mvn -e -B -V -ntp spotless:apply enforcer:enforce -Denforcer.rules=requireReleaseDeps
+          ./mvnw -e -B -V -ntp versions:set versions:update-child-modules versions:set-property -Dproperty=latestRelease -DgenerateBackupPoms=false -DnewVersion=${{ github.event.inputs.release_version }} 
+          ./mvnw -e -B -V -ntp spotless:apply enforcer:enforce -Denforcer.rules=requireReleaseDeps
           git add pom.xml **/pom.xml
           git commit -m "Release version ${{ github.event.inputs.release_version }}"
           git tag -a "v${{ steps.project.outputs.version }}" -m "Release version ${{ steps.project.outputs.version }}"
     
-          mvn -e -B -V -ntp versions:set versions:update-child-modules -DgenerateBackupPoms=false -DnewVersion=${{ github.event.inputs.snapshot_version }}
-          mvn -e -B -V -ntp spotless:apply
+          ./mvnw -e -B -V -ntp versions:set versions:update-child-modules -DgenerateBackupPoms=false -DnewVersion=${{ github.event.inputs.snapshot_version }}
+          ./mvnw -e -B -V -ntp spotless:apply
           git add pom.xml **/pom.xml
           git commit -m "Bump version to ${{ github.event.inputs.snapshot_version }}"
 
