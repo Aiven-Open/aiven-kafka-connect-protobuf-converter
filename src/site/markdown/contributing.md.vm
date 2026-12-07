@@ -149,6 +149,10 @@ The suite runs entirely in-JVM; no external registry is required.
 ZIP in an isolated class loader, without the provided Apicurio converter JAR
 from the test classpath.
 
+`./mvnw -Pkarapace-integration verify` runs the opt-in integration tests against
+a live Kafka and the testkit's Karapace container on a shared container network.
+They require Docker, access to the container images, and sufficient memory.
+
 Please ensure that any code passes `./mvnw clean verify` before submitting it.
 
 Static checking and Linting

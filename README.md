@@ -50,10 +50,13 @@ Not yet implemented:
 
 - registration of referenced schemas when writing Connect data;
 - all Confluent-specific logical-type conventions for generated classes;
-- opt-in Karapace integration tests.
 
 The code is structured so these can be added without replacing the registry
 facade or the wire-format layer.
+
+Opt-in tests against Karapace 4.1.0 are available via
+`mvn -Pkarapace-integration verify`. See the contributing documentation for
+Podman setup.
 
 ## For contributors
 
