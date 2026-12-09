@@ -42,11 +42,13 @@ Supported in the initial version:
 - Connect-generated `.proto` schemas via `ProtobufData`;
 - `TopicNameStrategy` (default), `RecordNameStrategy`, and `TopicRecordNameStrategy`;
 - top-level and nested message indexes;
-- basic auth and schema lookup/registration.
+- basic auth and schema lookup/registration;
+- reading schemas with direct and transitive registry references, including
+  Protobuf well-known imports.
 
 Not yet implemented:
 
-- schema references/imports end-to-end;
+- registration of referenced schemas when writing Connect data;
 - all Confluent-specific logical-type conventions for generated classes;
 - opt-in Karapace integration tests.
 
