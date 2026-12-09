@@ -106,14 +106,18 @@ To setup a local development environment clone the GitHub repository and execute
 ```
 git clone ${project.url}.git
 cd aiven-kafka-connect-protobuf-converter
-mvn install
+./mvnw install
 ```
 
+The Maven Wrapper downloads Maven on first use; it requires internet access and
+an installed JDK 17 or newer, available via `JAVA_HOME` or `PATH`. On Windows,
+use `mvnw.cmd`. On Unix, the initial download requires `unzip` and either
+`sha256sum` or `shasum` to verify the Maven distribution.
 
 Kafka Connect plugin bundle
 ---------------------------
 
-`mvn clean package` also creates the jar and a deployable plugin archive:
+`./mvnw clean package` also creates the jar and a deployable plugin archive:
 
 ```
 target/aiven-kafka-connect-protobuf-converter-${project.version}.zip
@@ -141,11 +145,11 @@ used by Karapace. It verifies:
 
 The suite runs entirely in-JVM; no external registry is required.
 
-`mvn verify` also loads and configures the converter from the assembled plugin
+`./mvnw verify` also loads and configures the converter from the assembled plugin
 ZIP in an isolated class loader, without the provided Apicurio converter JAR
 from the test classpath.
 
-Please ensure that any code passes `mvn clean verify` before submitting it.
+Please ensure that any code passes `./mvnw clean verify` before submitting it.
 
 Static checking and Linting
 ---------------------------
@@ -193,11 +197,11 @@ To send us a pull request, please:
 1. Fork the repository.
 2. Modify the source; please focus on the specific change you are contributing. If you also reformat all the code, it will be hard for us to focus on your change.
 3. Ensure local tests pass and add test coverage for your changes if appropriate.
-4. Verify that `mvn clean verify` passes.
+4. Verify that `./mvnw clean verify` passes.
 5. Commit to your fork using clear commit messages that describe the changes, not the filenames. Win our admiration by following
    the [excellent advice from Chris Beams](https://chris.beams.io/posts/git-commit/) when composing
    commit messages.
-6. Be compliant with our formatting style by running `mvn spotless:apply`
+6. Be compliant with our formatting style by running `./mvnw spotless:apply`
 7. Send us a pull request with a meaningful title. Be sure to answer any default questions in the pull request interface.
 8. The pull request description should focus on what changed and why.
 9. Pay attention to any automated CI failures reported in the pull request, and stay involved in the conversation.

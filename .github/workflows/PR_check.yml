@@ -61,8 +61,8 @@ jobs:
       
       - name: Extract version info
         run: |
-          echo "version=$(mvn -q -Dexec.executable=echo -Dexec.args='${project.version}' --non-recursive exec:exec)" >> $GITHUB_OUTPUT;
-          echo "java_version=$(mvn -q -Dexec.executable=echo -Dexec.args='${jdk.version}' --non-recursive exec:exec)" >> $GITHUB_OUTPUT;
+          echo "version=$(./mvnw -q -Dexec.executable=echo -Dexec.args='${project.version}' --non-recursive exec:exec)" >> $GITHUB_OUTPUT;
+          echo "java_version=$(./mvnw -q -Dexec.executable=echo -Dexec.args='${jdk.version}' --non-recursive exec:exec)" >> $GITHUB_OUTPUT;
         id: project
 
       - name: Set up JDK ${{ matrix.java }}
@@ -73,16 +73,16 @@ jobs:
           cache: 'maven'
 
       - name: Build with Maven
-        run: mvn -e -B -V -ntp clean install
+        run: ./mvnw -e -B -V -ntp clean install
 
       # javadoc has issues with java 17
       - name: Generate javadoc
         if: ${{ matrix.java != 17 }}
-        run: mvn -e -B -V -ntp javadoc:javadoc
+        run: ./mvnw -e -B -V -ntp javadoc:javadoc
 
       - name: Build site
         if: ${{ matrix.java != 17 }}
-        run: mvn -e -B -V -ntp site
+        run: ./mvnw -e -B -V -ntp site
 
       - name: "Upload build failure reports"
         uses: actions/upload-artifact@v4

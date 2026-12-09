@@ -66,12 +66,12 @@ jobs:
 
       - name: Extract version info
         run: | 
-          echo "version=$(mvn -q -Dexec.executable=echo -Dexec.args='${project.version}' --non-recursive exec:exec)" >> $GITHUB_OUTPUT;
-          echo "java_version=$(mvn -q -Dexec.executable=echo -Dexec.args='${jdk.version}' --non-recursive exec:exec)" >> $GITHUB_OUTPUT;
+          echo "version=$(./mvnw -q -Dexec.executable=echo -Dexec.args='${project.version}' --non-recursive exec:exec)" >> $GITHUB_OUTPUT;
+          echo "java_version=$(./mvnw -q -Dexec.executable=echo -Dexec.args='${jdk.version}' --non-recursive exec:exec)" >> $GITHUB_OUTPUT;
         id: project
 
       - name: Build ${{ steps.project.outputs.version }}
-        run: mvn -e -B -V -ntp clean install
+        run: ./mvnw -e -B -V -ntp clean install
 
       - name: "Upload build failure reports"
         uses: actions/upload-artifact@v7
@@ -85,11 +85,11 @@ jobs:
       # javadoc has issues with java 17
       - name: Generate javadoc
         if: ${{ matrix.java != 17 }}
-        run: mvn -e -B -V -ntp javadoc:javadoc
+        run: ./mvnw -e -B -V -ntp javadoc:javadoc
 
       - name: Build site
         if: ${{ matrix.java != 17 }}
-        run: mvn -e -B -V -ntp site
+        run: ./mvnw -e -B -V -ntp site
 
 
 # only run Publish if all builds completed
@@ -104,8 +104,8 @@ jobs:
 
       - name: Extract version info
         run: |
-          echo "version=$(mvn -q -Dexec.executable=echo -Dexec.args='${project.version}' --non-recursive exec:exec)" >> $GITHUB_OUTPUT;
-          echo "java_version=$(mvn -q -Dexec.executable=echo -Dexec.args='${jdk.version}' --non-recursive exec:exec)" >> $GITHUB_OUTPUT;
+          echo "version=$(./mvnw -q -Dexec.executable=echo -Dexec.args='${project.version}' --non-recursive exec:exec)" >> $GITHUB_OUTPUT;
+          echo "java_version=$(./mvnw -q -Dexec.executable=echo -Dexec.args='${jdk.version}' --non-recursive exec:exec)" >> $GITHUB_OUTPUT;
         id: project
 
       - name: Set up JDK ${{ steps.project.outputs.java_version }}
@@ -130,7 +130,7 @@ jobs:
 
       - name: Publish ${{ steps.project.outputs.version }}
         if:  contains(steps.project.outputs.version , '-SNAPSHOT')
-        run: mvn -P sign -e -B -V -ntp -Dgpg.signer=bc deploy
+        run: ./mvnw -P sign -e -B -V -ntp -Dgpg.signer=bc deploy
         env:
           MAVEN_GPG_KEY: ${{ secrets.GPG_KEY }}
           MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSWORD }}
@@ -157,7 +157,7 @@ jobs:
           cache: 'maven'
 
       - name: Build site
-        run: mvn -e -B -V -ntp site
+        run: ./mvnw -e -B -V -ntp site
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

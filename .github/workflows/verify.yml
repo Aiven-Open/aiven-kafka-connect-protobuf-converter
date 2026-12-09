@@ -26,10 +26,10 @@ jobs:
           cache: maven
 
       - name: Formatting check
-        run: mvn -B spotless:check
+        run: ./mvnw -B spotless:check
 
       - name: Build and verify
-        run: mvn -B verify
+        run: ./mvnw -B verify
 
       - name: Ensure the build did not modify tracked files
         run: git diff --exit-code
