@@ -15,6 +15,8 @@
  */
 package io.aiven.kafka.connect.protobuf;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import java.io.Closeable;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -22,6 +24,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Map;
+import java.util.ServiceLoader;
 import java.util.zip.ZipFile;
 import org.apache.kafka.connect.storage.Converter;
 import org.junit.jupiter.api.Test;
@@ -33,6 +36,45 @@ class PluginPackageIT {
 
   @Test
   void instantiatesAndConfiguresConverterFromPluginZip() throws Exception {
+    try (var loader = pluginClassLoader()) {
+      final Thread thread = Thread.currentThread();
+      final ClassLoader previousLoader = thread.getContextClassLoader();
+      thread.setContextClassLoader(loader);
+      try {
+        final Class<?> converterClass =
+            loader.loadClass("io.aiven.kafka.connect.protobuf.ProtobufConverter");
+        try (var converter = (Closeable) converterClass.getConstructor().newInstance()) {
+          converterClass
+              .getMethod("configure", Map.class, boolean.class)
+              .invoke(converter, Map.of("schema.registry.url", "http://localhost:8081"), false);
+        }
+      } finally {
+        thread.setContextClassLoader(previousLoader);
+      }
+    }
+  }
+
+  /**
+   * Kafka Connect runs with {@code plugin.discovery=SERVICE_LOAD} (the default since 4.0), which
+   * only finds plugins listed in a {@code META-INF/services} file.
+   */
+  @Test
+  void converterIsDiscoverableThroughServiceLoader() throws Exception {
+    try (var loader = pluginClassLoader()) {
+      // The plugin loader has its own copy of the Connect API, so resolve the service type through
+      // it.
+      final Class<?> converterType = loader.loadClass(Converter.class.getName());
+      final var converterClassNames =
+          ServiceLoader.load(converterType, loader).stream()
+              .map(provider -> provider.type().getName())
+              .toList();
+      assertTrue(
+          converterClassNames.contains("io.aiven.kafka.connect.protobuf.ProtobufConverter"),
+          () -> "ProtobufConverter not found by ServiceLoader, found: " + converterClassNames);
+    }
+  }
+
+  private URLClassLoader pluginClassLoader() throws Exception {
     final var urls = new ArrayList<URL>();
     // Only the worker-provided Connect API comes from the test classpath.
     urls.add(Converter.class.getProtectionDomain().getCodeSource().getLocation());
@@ -50,22 +92,6 @@ class PluginPackageIT {
       }
     }
 
-    try (var loader =
-        new URLClassLoader(urls.toArray(URL[]::new), ClassLoader.getPlatformClassLoader())) {
-      final Thread thread = Thread.currentThread();
-      final ClassLoader previousLoader = thread.getContextClassLoader();
-      thread.setContextClassLoader(loader);
-      try {
-        final Class<?> converterClass =
-            loader.loadClass("io.aiven.kafka.connect.protobuf.ProtobufConverter");
-        try (var converter = (Closeable) converterClass.getConstructor().newInstance()) {
-          converterClass
-              .getMethod("configure", Map.class, boolean.class)
-              .invoke(converter, Map.of("schema.registry.url", "http://localhost:8081"), false);
-        }
-      } finally {
-        thread.setContextClassLoader(previousLoader);
-      }
-    }
+    return new URLClassLoader(urls.toArray(URL[]::new), ClassLoader.getPlatformClassLoader());
   }
 }
