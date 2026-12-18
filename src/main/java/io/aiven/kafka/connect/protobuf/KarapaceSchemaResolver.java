@@ -203,7 +203,7 @@ final class KarapaceSchemaResolver implements SchemaResolver<ProtobufSchema, Mes
       while (schemas.containsKey(rootName)) {
         rootName = "_" + rootName;
       }
-      final ProtoFileElement element = parseProto(rootName, schemaText);
+      final ProtoFileElement element = SchemaTextAdapter.adapt(parseProto(rootName, schemaText));
       final FileDescriptor descriptor =
           buildDescriptor(rootName, element, references, schemas, descriptors);
       return new ParsedSchemaImpl<ProtobufSchema>()
@@ -212,7 +212,8 @@ final class KarapaceSchemaResolver implements SchemaResolver<ProtobufSchema, Mes
     }
     try {
       final ProtoFileElement fileElement =
-          ProtoParser.Companion.parse(FileDescriptorUtils.DEFAULT_LOCATION, schemaText);
+          SchemaTextAdapter.adapt(
+              ProtoParser.Companion.parse(FileDescriptorUtils.DEFAULT_LOCATION, schemaText));
       final FileDescriptor fileDescriptor =
           FileDescriptorUtils.protoFileToFileDescriptor(fileElement);
       return new ParsedSchemaImpl<ProtobufSchema>()
