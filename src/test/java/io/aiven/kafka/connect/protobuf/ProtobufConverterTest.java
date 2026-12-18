@@ -53,6 +53,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -412,6 +413,49 @@ class ProtobufConverterTest {
 
     final SchemaAndValue decoded = converter.toConnectData("users", bytes);
     assertEquals("ConnectDefault1", decoded.schema().name());
+  }
+
+  @Test
+  void readsInt8AndMapWrittenWithNestedLayoutAndFieldOptions() {
+    converter.configure(config(false), false);
+    registry.addSchema(
+        1,
+        """
+        syntax = "proto3";
+
+        message students {
+          int32 small = 1 [(confluent.field_meta) = {
+            params: [
+              {
+                key: "connect.type",
+                value: "int8"
+              }
+            ]
+          }];
+          repeated ConnectDefault1Entry scores = 2;
+          Address address = 3;
+
+          message ConnectDefault1Entry {
+            string key = 1;
+            int32 value = 2;
+          }
+          message Address {
+            string city = 1;
+          }
+        }
+        """,
+        List.of());
+
+    final byte[] bytes =
+        HexFormat.of().parseHex("000000000100080512080a046d61746810071a070a055061726973");
+
+    final SchemaAndValue decoded = converter.toConnectData("users", bytes);
+    assertEquals(Schema.Type.INT8, decoded.schema().field("small").schema().type());
+    assertEquals(Schema.Type.MAP, decoded.schema().field("scores").schema().type());
+    final Struct value = (Struct) decoded.value();
+    assertEquals((byte) 5, value.get("small"));
+    assertEquals(Map.of("math", 7), value.get("scores"));
+    assertEquals("Paris", value.getStruct("address").getString("city"));
   }
 
   @Test
