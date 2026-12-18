@@ -38,18 +38,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check versions
+        env:
+          RELEASE_VERSION: ${{ github.event.inputs.release_version }}
+          SNAPSHOT_VERSION: ${{ github.event.inputs.snapshot_version }}
         run: |
           echo "Checking release version..."
-          if echo ${{ github.event.inputs.release_version }} | grep '^[0-9]+\.[0-9]+\.[0-9]+\(-\(alpha\|beta\|rc[0-9]\+\)\)\?\$' > /dev/null; then
-            echo "Release version is invalid"
-            exit 1
-          fi
+          [[ "${RELEASE_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc[0-9]+))?$ ]] || { echo "Release version is invalid"; exit 1; }
 
           echo "Checking snapshot version..."
-          if echo ${{ github.event.inputs.snapshot_version }} | grep '^[0-9]+\.[0-9]+\.[0-9]+-SNAPSHOT\$' > /dev/null; then
-            echo "Snapshot version is invalid"
-            exit 1
-          fi
+          [[ "${SNAPSHOT_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-SNAPSHOT$ ]] || { echo "Snapshot version is invalid"; exit 1; }
 
       - name: Checkout main
         uses: actions/checkout@v6
@@ -78,19 +75,22 @@ jobs:
           cache: maven
 
       - name: Create release commits
+        env:
+          RELEASE_VERSION: ${{ github.event.inputs.release_version }}
+          SNAPSHOT_VERSION: ${{ github.event.inputs.snapshot_version }}
         run: |
           git config --local user.name "GitHub Action"
           git config --local user.email "action@github.com"
-          ./mvnw -e -B -V -ntp versions:set versions:update-child-modules versions:set-property -Dproperty=latestRelease -DgenerateBackupPoms=false -DnewVersion=${{ github.event.inputs.release_version }} 
+          ./mvnw -e -B -V -ntp versions:set versions:update-child-modules versions:set-property -Dproperty=latestRelease -DgenerateBackupPoms=false -DnewVersion="${RELEASE_VERSION}"
           ./mvnw -e -B -V -ntp spotless:apply enforcer:enforce -Denforcer.rules=requireReleaseDeps
-          git add pom.xml **/pom.xml
-          git commit -m "Release version ${{ github.event.inputs.release_version }}"
-          git tag -a "v${{ steps.project.outputs.version }}" -m "Release version ${{ steps.project.outputs.version }}"
-    
-          ./mvnw -e -B -V -ntp versions:set versions:update-child-modules -DgenerateBackupPoms=false -DnewVersion=${{ github.event.inputs.snapshot_version }}
+          git add pom.xml '**/pom.xml'
+          git commit -m "Release version ${RELEASE_VERSION}"
+          git tag -a "v${RELEASE_VERSION}" -m "Release version ${RELEASE_VERSION}"
+
+          ./mvnw -e -B -V -ntp versions:set versions:update-child-modules -DgenerateBackupPoms=false -DnewVersion="${SNAPSHOT_VERSION}"
           ./mvnw -e -B -V -ntp spotless:apply
-          git add pom.xml **/pom.xml
-          git commit -m "Bump version to ${{ github.event.inputs.snapshot_version }}"
+          git add pom.xml '**/pom.xml'
+          git commit -m "Bump version to ${SNAPSHOT_VERSION}"
 
       - name: Create Pull Request
         uses: peter-evans/create-pull-request@v8
