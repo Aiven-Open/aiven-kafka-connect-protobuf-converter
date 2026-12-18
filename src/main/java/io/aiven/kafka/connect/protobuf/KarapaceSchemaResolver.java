@@ -215,7 +215,7 @@ final class KarapaceSchemaResolver implements SchemaResolver<ProtobufSchema, Mes
           SchemaTextAdapter.adapt(
               ProtoParser.Companion.parse(FileDescriptorUtils.DEFAULT_LOCATION, schemaText));
       final FileDescriptor fileDescriptor =
-          FileDescriptorUtils.protoFileToFileDescriptor(fileElement);
+          buildDescriptor("default.proto", fileElement, List.of(), Map.of(), new HashMap<>());
       return new ParsedSchemaImpl<ProtobufSchema>()
           .setParsedSchema(new ProtobufSchema(fileDescriptor, fileElement))
           .setRawSchema(rawSchema);
