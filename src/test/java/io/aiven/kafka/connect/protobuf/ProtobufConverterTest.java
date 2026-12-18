@@ -416,6 +416,78 @@ class ProtobufConverterTest {
   }
 
   @Test
+  void readsWrapperMessagesFromTheirOwnPosition() {
+    converter.configure(config(false), true);
+    registry.addSchema(
+        1,
+        """
+        syntax = "proto3";
+        package google.protobuf;
+
+        message DoubleValue {
+          double value = 1;
+        }
+        message FloatValue {
+          float value = 1;
+        }
+        message Int64Value {
+          int64 value = 1;
+        }
+        message UInt64Value {
+          uint64 value = 1;
+        }
+        message Int32Value {
+          int32 value = 1;
+        }
+        message UInt32Value {
+          uint32 value = 1;
+        }
+        message BoolValue {
+          bool value = 1;
+        }
+        message StringValue {
+          string value = 1;
+        }
+        message BytesValue {
+          bytes value = 1;
+        }
+        """,
+        List.of());
+
+    final SchemaAndValue string =
+        converter.toConnectData("users", HexFormat.of().parseHex("0000000001020e0a0568656c6c6f"));
+    assertEquals("google.protobuf.StringValue", string.schema().name());
+    assertEquals("hello", ((Struct) string.value()).get("value"));
+
+    final SchemaAndValue int32 =
+        converter.toConnectData("users", HexFormat.of().parseHex("00000000010208082a"));
+    assertEquals("google.protobuf.Int32Value", int32.schema().name());
+    assertEquals(42, ((Struct) int32.value()).get("value"));
+
+    final SchemaAndValue int64 =
+        converter.toConnectData("users", HexFormat.of().parseHex("000000000102040805"));
+    assertEquals("google.protobuf.Int64Value", int64.schema().name());
+    assertEquals(5L, ((Struct) int64.value()).get("value"));
+
+    final SchemaAndValue bool =
+        converter.toConnectData("users", HexFormat.of().parseHex("0000000001020c0801"));
+    assertEquals("google.protobuf.BoolValue", bool.schema().name());
+    assertEquals(true, ((Struct) bool.value()).get("value"));
+
+    final SchemaAndValue bytes =
+        converter.toConnectData("users", HexFormat.of().parseHex("000000000102100a020102"));
+    assertEquals("google.protobuf.BytesValue", bytes.schema().name());
+    assertEquals(
+        ByteBuffer.wrap(new byte[] {1, 2}),
+        ByteBuffer.wrap((byte[]) ((Struct) bytes.value()).get("value")));
+
+    final SchemaAndValue first =
+        converter.toConnectData("users", HexFormat.of().parseHex("00000000010009000000000000f83f"));
+    assertEquals("google.protobuf.DoubleValue", first.schema().name());
+    assertEquals(1.5, ((Struct) first.value()).get("value"));
+  }
+
+  @Test
   void readsInt8AndMapWrittenWithNestedLayoutAndFieldOptions() {
     converter.configure(config(false), false);
     registry.addSchema(
