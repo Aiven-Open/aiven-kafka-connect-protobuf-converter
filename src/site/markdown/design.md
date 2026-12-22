@@ -38,6 +38,11 @@ but never calls an Apicurio registry:
   indexes used by the schema-registry wire format.
 - `MessageIndexes` – reads/writes the varint index array and selects a
   descriptor from it.
+- `SchemaTextAdapter` – adapts parsed schemas before descriptors are built, so
+  that `int8`/`int16` fields (an `int32` field with a `connect.type` option) and
+  maps (a nested `<Name>Entry` message with `key = 1` and `value = 2` used by a
+  `repeated` field) are read back as Connect types. The schema text exchanged
+  with the registry is never changed.
 - `ProtobufData` (Apicurio) – maps Connect `Struct`/`Schema` values to and from
   `DynamicMessage`.
 
@@ -46,6 +51,20 @@ excluded from the dependency tree. Only the Apache-2.0 Confluent
 `kafka-schema-registry-client` is used; no Confluent Community License
 converter, serializer, or Protobuf provider is on the classpath.
 
+
+## Reading nested layouts
+
+Schemas registered with a nested layout are decoded to the original Connect
+types:
+
+- an `int32` field with a `connect.type` option of `int8` or `int16` is read as
+  `INT8`/`INT16`;
+- a nested `<Name>Entry` message with exactly `key = 1` and `value = 2` that is
+  used by a `repeated` field is read as a map, even if it was written as an
+  array of structs.
+
+Nullability is not affected: a field is optional only if the registered schema
+marks it `optional`.
 
 ## Wire format
 
