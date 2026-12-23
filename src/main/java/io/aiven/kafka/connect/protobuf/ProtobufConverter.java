@@ -28,6 +28,7 @@ import org.apache.kafka.common.header.Headers;
 import org.apache.kafka.connect.data.Schema;
 import org.apache.kafka.connect.data.SchemaAndValue;
 import org.apache.kafka.connect.errors.ConnectException;
+import org.apache.kafka.connect.errors.DataException;
 import org.apache.kafka.connect.storage.Converter;
 
 /**
@@ -40,6 +41,7 @@ public class ProtobufConverter implements Converter, Closeable {
 
   private final ProtobufData protobufData = new ProtobufData();
   private final Map<Schema, Schema> canonicalSchemas = new ConcurrentHashMap<>();
+  private final Map<Schema, Schema> readSchemas = new ConcurrentHashMap<>();
 
   private KafkaSerializer<ProtobufSchema, Message> serializer;
   private KafkaDeserializer<ProtobufSchema, Message> deserializer;
@@ -76,8 +78,18 @@ public class ProtobufConverter implements Converter, Closeable {
     if (serializer == null) {
       throw new ConnectException("Converter has not been configured");
     }
-    final Schema canonicalSchema = canonicalSchema(schema);
-    final Message message = protobufData.fromConnectData(canonicalSchema, value);
+    if (schema == null) {
+      throw new DataException("The Protobuf converter requires a schema");
+    }
+    final Message message;
+    if (schema.type() == Schema.Type.STRUCT) {
+      final Schema canonicalSchema = canonicalSchema(schema);
+      message =
+          protobufData.fromConnectData(
+              canonicalSchema, LogicalTypes.wireValue(schema, canonicalSchema, value));
+    } else {
+      message = LogicalTypes.wrap(schema, value);
+    }
     return message == null ? null : serializer.serialize(topic, message);
   }
 
@@ -98,7 +110,9 @@ public class ProtobufConverter implements Converter, Closeable {
       throw new ConnectException("Converter has not been configured");
     }
     final Message message = deserializer.deserialize(topic, value);
-    return message == null ? SchemaAndValue.NULL : protobufData.toConnectData(message);
+    return message == null
+        ? SchemaAndValue.NULL
+        : LogicalTypes.toConnect(message, protobufData.toConnectData(message), readSchemas);
   }
 
   @Override
@@ -124,7 +138,12 @@ public class ProtobufConverter implements Converter, Closeable {
     if (schema == null) {
       return null;
     }
-    return canonicalSchemas.computeIfAbsent(schema, StandardSchemaNaming::canonicalSchema);
+    return canonicalSchemas.computeIfAbsent(
+        schema,
+        key -> {
+          LogicalTypes.checkSupported(key);
+          return StandardSchemaNaming.canonicalSchema(LogicalTypes.wireSchema(key));
+        });
   }
 
   @Override
@@ -148,6 +167,7 @@ public class ProtobufConverter implements Converter, Closeable {
       deserializer = null;
       schemaResolver = null;
       canonicalSchemas.clear();
+      readSchemas.clear();
     }
   }
 }

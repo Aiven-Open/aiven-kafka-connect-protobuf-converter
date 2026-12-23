@@ -20,22 +20,25 @@
 
 A Kafka Connect `Converter` for Protobuf that uses [Karapace Schema Registry](https://www.karapace.io/)
 to register and resolve schemas. It writes Protobuf records in the schema-registry wire format.
-API-compatible registries may also work, but Karapace is the tested and supported reference for this project.
-
-## Compatibility
-
-- Karapace Schema Registry: reference registry, covered by the test suite and Aiven support.
-
-This converter is designed for Karapace and aligns in part with the behavior of other Protobuf converters, but it is not a drop-in replacement and full compatibility is not guaranteed.
 
 Complete documentation can be found on our documentation site: [https://aiven-open.github.io/aiven-kafka-connect-protobuf-converter/](https://aiven-open.github.io/aiven-kafka-connect-protobuf-converter/)
 
-Status: initial version supporting a minimal use case (see Scope and roadmap
-below). With JDK 17 or newer installed, run `./mvnw -B clean package` to build
-the JAR and execute the mock-registry test suite. The Maven Wrapper downloads
-Maven on first use; a separate Maven installation is not required.
+## Compatibility
+
+This converter is designed and tested for [Karapace Schema Registry](https://www.karapace.io/).
+Using it with API-compatible registries may also work, but there is no guarantee of support.
+
+It aligns in part with the behavior of other Protobuf converters, but it is not a drop-in replacement.
+Therefore, migrations from/to this converter might require configuration changes and thorough testing.
+
+## Building
+
+With JDK 17 or newer installed, run `./mvnw -B clean package` to build the JAR
+and execute the test suite.
 
 ## Scope and roadmap
+
+This is an initial version supporting a minimal use case.
 
 Supported in the initial version:
 
@@ -44,19 +47,14 @@ Supported in the initial version:
 - top-level and nested message indexes;
 - basic auth and schema lookup/registration;
 - reading schemas with direct and transitive registry references, including
-  Protobuf well-known imports.
+  Protobuf well-known imports;
+- `google.protobuf.Timestamp` fields as the Connect `Timestamp` logical type, and wrapper
+  messages (`StringValue`, `Int64Value`, ...) as primitives, both as records and as fields.
 
 Not yet implemented:
 
 - registration of referenced schemas when writing Connect data;
-- all Confluent-specific logical-type conventions for generated classes;
-
-The code is structured so these can be added without replacing the registry
-facade or the wire-format layer.
-
-Opt-in tests against Karapace 4.1.0 are available via
-`mvn -Pkarapace-integration verify`. See the contributing documentation for
-Podman setup.
+- `Date`, `Time` and `Decimal` logical types.
 
 ## For contributors
 
