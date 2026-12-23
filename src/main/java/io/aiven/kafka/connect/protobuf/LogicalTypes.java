@@ -87,6 +87,11 @@ final class LogicalTypes {
     LogicalTypeWriter.checkSupported(schema);
   }
 
+  /** See {@link LogicalTypeWriter#hasTimestamp}. */
+  static boolean hasTimestamp(Schema schema) {
+    return LogicalTypeWriter.hasTimestamp(schema);
+  }
+
   /** See {@link LogicalTypeWriter#wireSchema}. */
   static Schema wireSchema(Schema schema) {
     return LogicalTypeWriter.wireSchema(schema);

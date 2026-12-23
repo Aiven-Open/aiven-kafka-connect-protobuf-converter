@@ -41,7 +41,7 @@ import org.apache.kafka.connect.storage.Converter;
 public class ProtobufConverter implements Converter, Closeable {
 
   private final ProtobufData protobufData = new ProtobufData();
-  private final Map<Schema, Schema> canonicalSchemas = new ConcurrentHashMap<>();
+  private final Map<Schema, CanonicalSchema> canonicalSchemas = new ConcurrentHashMap<>();
   private final Map<Descriptor, Schema> readSchemas = new ConcurrentHashMap<>();
 
   private KafkaSerializer<ProtobufSchema, Message> serializer;
@@ -84,10 +84,13 @@ public class ProtobufConverter implements Converter, Closeable {
     }
     final Message message;
     if (schema.type() == Schema.Type.STRUCT) {
-      final Schema canonicalSchema = canonicalSchema(schema);
+      final CanonicalSchema canonical = canonicalSchema(schema);
       message =
           protobufData.fromConnectData(
-              canonicalSchema, LogicalTypes.wireValue(schema, canonicalSchema, value));
+              canonical.schema(),
+              canonical.hasTimestamp()
+                  ? LogicalTypes.wireValue(schema, canonical.schema(), value)
+                  : value);
     } else {
       message = LogicalTypes.wrap(schema, value);
     }
@@ -135,17 +138,19 @@ public class ProtobufConverter implements Converter, Closeable {
    * canonical schema object is reused for every record; otherwise Apicurio's own schema cache would
    * grow per record.
    */
-  private Schema canonicalSchema(Schema schema) {
-    if (schema == null) {
-      return null;
-    }
+  private CanonicalSchema canonicalSchema(Schema schema) {
     return canonicalSchemas.computeIfAbsent(
         schema,
         key -> {
           LogicalTypes.checkSupported(key);
-          return StandardSchemaNaming.canonicalSchema(LogicalTypes.wireSchema(key));
+          return new CanonicalSchema(
+              StandardSchemaNaming.canonicalSchema(LogicalTypes.wireSchema(key)),
+              LogicalTypes.hasTimestamp(key));
         });
   }
+
+  /** A rewritten schema, and whether values must be converted to match it. */
+  private record CanonicalSchema(Schema schema, boolean hasTimestamp) {}
 
   @Override
   public void close() {
