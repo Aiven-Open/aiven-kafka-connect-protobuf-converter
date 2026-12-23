@@ -49,12 +49,14 @@ Supported in the initial version:
 - reading schemas with direct and transitive registry references, including
   Protobuf well-known imports;
 - `google.protobuf.Timestamp` fields as the Connect `Timestamp` logical type, and wrapper
-  messages (`StringValue`, `Int64Value`, ...) as primitives, both as records and as fields.
+  messages (`StringValue`, `Int64Value`, ...) as primitives, both as records and as fields;
+- Reader: `google.type.Date`, `google.type.TimeOfDay` and `confluent.type.Decimal` fields as the Connect
+  `Date`, `Time` and `Decimal` logical types.
 
 Not yet implemented:
 
 - registration of referenced schemas when writing Connect data;
-- `Date`, `Time` and `Decimal` logical types.
+- Writer: `Date`, `Time` and `Decimal` logical types.
 
 ## For contributors
 

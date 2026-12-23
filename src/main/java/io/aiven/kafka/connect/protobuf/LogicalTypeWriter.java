@@ -46,7 +46,7 @@ final class LogicalTypeWriter {
   static final String MARKER_NANOS = "__timestamp_nanos";
 
   private static final String WRAPPER_FILE = "google/protobuf/wrappers.proto";
-  private static final java.util.Set<String> UNSUPPORTED_LOGICAL_TYPES =
+  private static final java.util.Set<String> WRITER_UNSUPPORTED_LOGICAL_TYPES =
       java.util.Set.of(
           org.apache.kafka.connect.data.Date.LOGICAL_NAME,
           org.apache.kafka.connect.data.Time.LOGICAL_NAME,
@@ -79,11 +79,11 @@ final class LogicalTypeWriter {
   }
 
   /**
-   * Fails with the path of the first field whose schema is a Connect logical type that is not
-   * mapped ({@code Date}, {@code Time} or {@code Decimal}), also as a list item or a map key or
-   * value. Apicurio's {@code ProtobufData} would otherwise fail with an error that names neither.
-   * It also rejects a struct that looks like the marker of a Timestamp, which would otherwise be
-   * registered as a {@code google.protobuf.Timestamp}.
+   * Fails with the path of the first field whose schema is a Connect logical type that the writer
+   * does not support ({@code Date}, {@code Time} or {@code Decimal}), also as a list item or a map
+   * key or value. Apicurio's {@code ProtobufData} would otherwise fail with an error that names
+   * neither. It also rejects a struct that looks like the marker of a Timestamp, which would
+   * otherwise be registered as a {@code google.protobuf.Timestamp}.
    */
   static void checkSupported(Schema schema) {
     checkSupported(schema, "");
@@ -106,13 +106,13 @@ final class LogicalTypeWriter {
     if (schema == null) {
       return;
     }
-    if (schema.name() != null && UNSUPPORTED_LOGICAL_TYPES.contains(schema.name())) {
+    if (schema.name() != null && WRITER_UNSUPPORTED_LOGICAL_TYPES.contains(schema.name())) {
       throw new DataException(
-          "Unsupported logical type "
+          "Writing logical type "
               + schema.name()
-              + (path.isEmpty()
-                  ? " as the record itself; use a struct"
-                  : " in field '" + path + "'"));
+              + " is not supported "
+              + (path.isEmpty() ? "as the record itself" : "in field '" + path + "'")
+              + (path.isEmpty() ? "; use a struct" : ""));
     }
     switch (schema.type()) {
       case STRUCT -> {
@@ -244,8 +244,8 @@ final class LogicalTypeWriter {
    * Returns the wrapper message for a record whose Connect schema is a primitive. {@code INT8} and
    * {@code INT16} are written as an {@code Int32Value}, which cannot carry the narrower type, so
    * they are read back as {@code INT32}; fields of a struct keep theirs. A root schema with the
-   * name of a Connect logical type that is not mapped is rejected, as the value would not match its
-   * primitive type; any other name is ignored.
+   * name of a Connect logical type that the writer does not support is rejected, as the value would
+   * not match its primitive type; any other name is ignored.
    */
   static Message wrap(Schema schema, Object value) {
     if (Timestamp.LOGICAL_NAME.equals(schema.name())) {

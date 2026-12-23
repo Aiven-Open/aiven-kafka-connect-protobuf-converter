@@ -112,6 +112,31 @@ class SchemaTextAdapterTest {
     assertTrue(outer.getFields().get(0).getOptions().isEmpty());
   }
 
+  @Test
+  void keepsTheScaleAndPrecisionOfADecimalInTheJsonNameAndRemovesTheOption() {
+    final MessageElement outer =
+        outer(
+            """
+            syntax = "proto3";
+
+            message Outer {
+              confluent.type.Decimal price = 1 [(confluent.field_meta) = {
+                params: [
+                  { key: "precision", value: "10" },
+                  { key: "scale", value: "2" }
+                ]
+              }];
+              confluent.type.Decimal plain = 2 [(confluent.field_meta) = {
+                params: [ { key: "doc", value: "none" } ]
+              }];
+            }
+            """);
+
+    assertEquals("__decimal:2:10:price", outer.getFields().get(0).getJsonName());
+    assertTrue(outer.getFields().get(0).getOptions().isEmpty());
+    assertEquals(null, outer.getFields().get(1).getJsonName());
+  }
+
   private static MessageElement outer(String schemaText) {
     final ProtoFileElement file =
         SchemaTextAdapter.adapt(
