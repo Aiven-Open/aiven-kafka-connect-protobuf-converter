@@ -21,6 +21,7 @@ import com.squareup.wire.schema.internal.parser.OptionElement;
 import com.squareup.wire.schema.internal.parser.ProtoFileElement;
 import com.squareup.wire.schema.internal.parser.TypeElement;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -30,11 +31,15 @@ import java.util.Set;
  * Adapts a parsed schema that uses nested helper messages and field options so that Apicurio's
  * {@code ProtobufData} reads it back with the original Connect types.
  *
- * <p>Two conventions are translated into the markers Apicurio understands:
+ * <p>Three conventions are translated into the markers Apicurio understands, or that the reads in
+ * {@link LogicalTypeReader} understand:
  *
  * <ul>
  *   <li>{@code (confluent.field_meta)} with {@code connect.type} {@code int8}/{@code int16} becomes
  *       the {@code json_name} marker used for those types;
+ *   <li>{@code (confluent.field_meta)} with {@code scale} or {@code precision}, the parameters of a
+ *       {@code confluent.type.Decimal} field, becomes a {@code json_name} marker that carries them,
+ *       as the descriptor has no other place for them;
  *   <li>a nested {@code <Name>Entry} message with {@code key = 1} and {@code value = 2} that is
  *       used by a {@code repeated} field becomes a map entry.
  * </ul>
@@ -47,6 +52,11 @@ final class SchemaTextAdapter {
   private static final String CONNECT_TYPE = "connect.type";
   private static final String JSON_NAME_INT8 = "__int8:";
   private static final String JSON_NAME_INT16 = "__int16:";
+  private static final String SCALE = "scale";
+  private static final String PRECISION = "precision";
+
+  /** Prefix of the {@code json_name} of a Decimal field: {@code scale:precision:name}. */
+  static final String JSON_NAME_DECIMAL = "__decimal:";
 
   private SchemaTextAdapter() {}
 
@@ -138,10 +148,13 @@ final class SchemaTextAdapter {
 
   private static FieldElement adapt(FieldElement field) {
     String connectType = null;
+    String decimal = null;
     final List<OptionElement> options = new ArrayList<>();
     for (OptionElement option : field.getOptions()) {
       if ("confluent.field_meta".equals(option.getName())) {
-        connectType = connectType(option);
+        final Map<String, String> params = params(option);
+        connectType = params.get(CONNECT_TYPE);
+        decimal = decimalJsonName(field.getName(), params);
       } else {
         options.add(option);
       }
@@ -155,6 +168,8 @@ final class SchemaTextAdapter {
       jsonName = JSON_NAME_INT8 + field.getName();
     } else if (jsonName == null && "int16".equals(connectType)) {
       jsonName = JSON_NAME_INT16 + field.getName();
+    } else if (jsonName == null && connectType == null) {
+      jsonName = decimal;
     }
     return new FieldElement(
         field.getLocation(),
@@ -168,10 +183,34 @@ final class SchemaTextAdapter {
         options);
   }
 
-  @SuppressWarnings("unchecked")
-  private static String connectType(OptionElement option) {
-    if (!(option.getValue() instanceof Map<?, ?> value)) {
+  /** The {@code json_name} for a field with a scale or a precision, or null without either. */
+  private static String decimalJsonName(String fieldName, Map<String, String> params) {
+    final Integer scale = integer(params.get(SCALE));
+    final Integer precision = integer(params.get(PRECISION));
+    if (scale == null && precision == null) {
       return null;
+    }
+    return JSON_NAME_DECIMAL
+        + (scale == null ? "" : scale)
+        + ":"
+        + (precision == null ? "" : precision)
+        + ":"
+        + fieldName;
+  }
+
+  private static Integer integer(String value) {
+    try {
+      return value == null ? null : Integer.valueOf(value);
+    } catch (NumberFormatException e) {
+      return null;
+    }
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, String> params(OptionElement option) {
+    final Map<String, String> result = new HashMap<>();
+    if (!(option.getValue() instanceof Map<?, ?> value)) {
+      return result;
     }
     final Object params = value.get("params");
     final List<Object> entries =
@@ -179,10 +218,10 @@ final class SchemaTextAdapter {
             ? (List<Object>) list
             : params == null ? List.of() : List.of(params);
     for (Object entry : entries) {
-      if (entry instanceof Map<?, ?> param && CONNECT_TYPE.equals(param.get("key"))) {
-        return String.valueOf(param.get("value"));
+      if (entry instanceof Map<?, ?> param && param.get("key") != null) {
+        result.put(String.valueOf(param.get("key")), String.valueOf(param.get("value")));
       }
     }
-    return null;
+    return result;
   }
 }

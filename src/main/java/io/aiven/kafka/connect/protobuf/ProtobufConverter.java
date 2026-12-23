@@ -15,6 +15,7 @@
  */
 package io.aiven.kafka.connect.protobuf;
 
+import com.google.protobuf.Descriptors.Descriptor;
 import com.google.protobuf.Message;
 import io.apicurio.registry.serde.kafka.KafkaDeserializer;
 import io.apicurio.registry.serde.kafka.KafkaSerializer;
@@ -41,7 +42,7 @@ public class ProtobufConverter implements Converter, Closeable {
 
   private final ProtobufData protobufData = new ProtobufData();
   private final Map<Schema, Schema> canonicalSchemas = new ConcurrentHashMap<>();
-  private final Map<Schema, Schema> readSchemas = new ConcurrentHashMap<>();
+  private final Map<Descriptor, Schema> readSchemas = new ConcurrentHashMap<>();
 
   private KafkaSerializer<ProtobufSchema, Message> serializer;
   private KafkaDeserializer<ProtobufSchema, Message> deserializer;
