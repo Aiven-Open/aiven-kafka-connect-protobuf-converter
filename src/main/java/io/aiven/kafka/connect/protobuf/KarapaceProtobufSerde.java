@@ -28,12 +28,15 @@ import io.apicurio.registry.serde.protobuf.ProtobufDeserializer;
 import io.apicurio.registry.serde.protobuf.ProtobufSerializer;
 import io.apicurio.registry.serde.utils.ByteBufferInputStream;
 import io.apicurio.registry.utils.protobuf.schema.ProtobufSchema;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Apicurio serde classes adjusted to write/read the Protobuf wire format used by Karapace.
@@ -76,26 +79,41 @@ final class KarapaceProtobufSerde {
       super(schemaResolver);
     }
 
+    private final Map<Descriptor, byte[]> encodedIndexes = new ConcurrentHashMap<>();
+
     /**
      * DynamicMessage instances all share the same Java class, so Apicurio's class-based cache key
-     * would incorrectly reuse the first schema seen for a topic. The resolver has its own cache
-     * keyed by subject and schema content.
+     * would incorrectly reuse the first schema seen for a topic. The message descriptor is used
+     * instead: it uses identity equality, and the converter hands out one descriptor instance per
+     * schema. A hit skips regenerating and normalizing the schema text for every record, which the
+     * resolver would otherwise do before reaching its own cache keyed by subject and schema
+     * content.
      */
     @Override
     protected Object getSchemaCacheKey(Message data) {
-      return null;
+      return data.getDescriptorForType();
     }
 
     @Override
     public void serializeData(ParsedSchema<ProtobufSchema> schema, Message data, OutputStream out)
         throws IOException {
       final Descriptor descriptor = data.getDescriptorForType();
+      out.write(encodedIndexes.computeIfAbsent(descriptor, KarapaceSerializer::encodeIndexes));
+      data.writeTo(out);
+    }
+
+    private static byte[] encodeIndexes(Descriptor descriptor) {
       final List<Integer> indexes = MessageIndexes.fromDescriptor(descriptor);
       if (indexes.size() == 1) {
         indexes.set(0, LogicalTypes.registeredIndex(descriptor, indexes.get(0)));
       }
-      MessageIndexes.write(indexes, out);
-      data.writeTo(out);
+      final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+      try {
+        MessageIndexes.write(indexes, buffer);
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+      return buffer.toByteArray();
     }
   }
 

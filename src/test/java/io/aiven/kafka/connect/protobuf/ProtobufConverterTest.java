@@ -44,6 +44,14 @@ import com.google.protobuf.TimestampProto;
 import com.google.protobuf.WrappersProto;
 import io.apicurio.registry.resolver.ParsedSchema;
 import io.apicurio.registry.resolver.ParsedSchemaImpl;
+import io.apicurio.registry.resolver.SchemaLookupResult;
+import io.apicurio.registry.resolver.SchemaParser;
+import io.apicurio.registry.resolver.SchemaResolver;
+import io.apicurio.registry.resolver.client.RegistryClientFacade;
+import io.apicurio.registry.resolver.data.Record;
+import io.apicurio.registry.resolver.strategy.ArtifactReference;
+import io.apicurio.registry.resolver.strategy.ArtifactReferenceResolverStrategy;
+import io.apicurio.registry.serde.kafka.KafkaSerializer;
 import io.apicurio.registry.serde.protobuf.ProtobufSchemaParser;
 import io.apicurio.registry.utils.converter.protobuf.ProtobufData;
 import io.apicurio.registry.utils.protobuf.schema.FileDescriptorUtils;
@@ -1973,6 +1981,110 @@ class ProtobufConverterTest {
     MessageIndexes.write(indexes, out);
     assertEquals(indexes, MessageIndexes.read(new ByteArrayInputStream(out.toByteArray())));
     assertEquals(nested, MessageIndexes.select(fileDescriptor, indexes));
+  }
+
+  @Test
+  void resolvesTheSchemaOncePerTopicAndMessageDescriptor() throws Exception {
+    final ConverterConfig config = ConverterConfig.of(config(false), false);
+    final AtomicInteger resolutions = new AtomicInteger();
+    final KarapaceSchemaResolver real =
+        new KarapaceSchemaResolver(
+            new KarapaceRegistryClient(config),
+            config.autoRegisterSchemas(),
+            config.subjectNameStrategy());
+    final SchemaResolver<ProtobufSchema, Message> counting =
+        new SchemaResolver<>() {
+          @Override
+          public void configure(
+              Map<String, ?> configs, SchemaParser<ProtobufSchema, Message> schemaMapper) {
+            real.configure(configs, schemaMapper);
+          }
+
+          @Override
+          public void setClientFacade(RegistryClientFacade clientFacade) {
+            real.setClientFacade(clientFacade);
+          }
+
+          @Override
+          public void setArtifactResolverStrategy(
+              ArtifactReferenceResolverStrategy<ProtobufSchema, Message> strategy) {
+            real.setArtifactResolverStrategy(strategy);
+          }
+
+          @Override
+          public SchemaParser<ProtobufSchema, Message> getSchemaParser() {
+            return real.getSchemaParser();
+          }
+
+          @Override
+          public SchemaLookupResult<ProtobufSchema> resolveSchema(Record<Message> data) {
+            resolutions.incrementAndGet();
+            return real.resolveSchema(data);
+          }
+
+          @Override
+          public SchemaLookupResult<ProtobufSchema> resolveSchemaByArtifactReference(
+              ArtifactReference reference) {
+            return real.resolveSchemaByArtifactReference(reference);
+          }
+
+          @Override
+          public void reset() {
+            real.reset();
+          }
+
+          @Override
+          public void close() throws IOException {
+            real.close();
+          }
+        };
+    final KafkaSerializer<ProtobufSchema, Message> serializer =
+        KarapaceProtobufSerde.serializer(counting);
+    serializer.configure(new HashMap<>(config.serdeConfigs()), false);
+
+    try {
+      final ProtobufData protobufData = new ProtobufData();
+      final Schema first = StandardSchemaNaming.canonicalSchema(userSchema("com.example.First"));
+      final Schema second = StandardSchemaNaming.canonicalSchema(userSchema("com.example.Second"));
+      final Message firstMessage =
+          protobufData.fromConnectData(first, new Struct(first).put("name", "Ada"));
+      final Message secondMessage =
+          protobufData.fromConnectData(second, new Struct(second).put("name", "Ada"));
+      assertSame(
+          firstMessage.getDescriptorForType(),
+          protobufData
+              .fromConnectData(first, new Struct(first).put("name", "Bob"))
+              .getDescriptorForType());
+
+      final byte[] firstBytes = serializer.serialize("users", firstMessage);
+      assertEquals(1, resolutions.get());
+      for (int i = 0; i < 10; i++) {
+        assertArrayEquals(firstBytes, serializer.serialize("users", firstMessage));
+      }
+      assertEquals(1, resolutions.get(), "same topic and descriptor must hit the cache");
+
+      final byte[] secondBytes = serializer.serialize("users", secondMessage);
+      assertEquals(2, resolutions.get(), "another descriptor must not reuse the first schema");
+      assertEquals(1, ByteBuffer.wrap(firstBytes, 1, 4).getInt());
+      assertEquals(2, ByteBuffer.wrap(secondBytes, 1, 4).getInt());
+      assertArrayEquals(secondBytes, serializer.serialize("users", secondMessage));
+      assertEquals(2, resolutions.get());
+
+      serializer.serialize("orders", firstMessage);
+      assertEquals(3, resolutions.get(), "another topic resolves its own subject");
+      assertEquals(
+          List.of(
+              "POST /subjects/users-value/versions",
+              "POST /subjects/users-value/versions",
+              "POST /subjects/orders-value/versions"),
+          registry.requestPaths());
+    } finally {
+      serializer.close();
+    }
+  }
+
+  private static Schema userSchema(String name) {
+    return SchemaBuilder.struct().name(name).field("name", Schema.STRING_SCHEMA).build();
   }
 
   @Test
