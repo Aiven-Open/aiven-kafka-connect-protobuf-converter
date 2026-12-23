@@ -392,6 +392,21 @@
             <version>${doxia.version}</version>
           </dependency>
           <dependency>
+            <groupId>org.apache.maven.doxia</groupId>
+            <artifactId>doxia-site-model</artifactId>
+            <version>${doxia.version}</version>
+          </dependency>
+          <dependency>
+            <groupId>org.apache.maven.doxia</groupId>
+            <artifactId>doxia-sink-api</artifactId>
+            <version>${doxia.version}</version>
+          </dependency>
+          <dependency>
+            <groupId>org.apache.maven.doxia</groupId>
+            <artifactId>doxia-core</artifactId>
+            <version>${doxia.version}</version>
+          </dependency>
+          <dependency>
             <groupId>io.aiven.commons</groupId>
             <artifactId>kafka-config</artifactId>
             <version>${aiven.kafka.config.version}</version>
