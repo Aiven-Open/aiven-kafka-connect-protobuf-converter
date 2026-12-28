@@ -15,10 +15,12 @@
  */
 package io.aiven.kafka.connect.protobuf;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -68,6 +70,7 @@ import org.apache.kafka.connect.data.Schema;
 import org.apache.kafka.connect.data.SchemaAndValue;
 import org.apache.kafka.connect.data.SchemaBuilder;
 import org.apache.kafka.connect.data.Struct;
+import org.apache.kafka.connect.errors.DataException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -456,35 +459,33 @@ class ProtobufConverterTest {
 
     final SchemaAndValue string =
         converter.toConnectData("users", HexFormat.of().parseHex("0000000001020e0a0568656c6c6f"));
-    assertEquals("google.protobuf.StringValue", string.schema().name());
-    assertEquals("hello", ((Struct) string.value()).get("value"));
+    assertEquals(Schema.Type.STRING, string.schema().type());
+    assertEquals("hello", string.value());
 
     final SchemaAndValue int32 =
         converter.toConnectData("users", HexFormat.of().parseHex("00000000010208082a"));
-    assertEquals("google.protobuf.Int32Value", int32.schema().name());
-    assertEquals(42, ((Struct) int32.value()).get("value"));
+    assertEquals(Schema.Type.INT32, int32.schema().type());
+    assertEquals(42, int32.value());
 
     final SchemaAndValue int64 =
         converter.toConnectData("users", HexFormat.of().parseHex("000000000102040805"));
-    assertEquals("google.protobuf.Int64Value", int64.schema().name());
-    assertEquals(5L, ((Struct) int64.value()).get("value"));
+    assertEquals(Schema.Type.INT64, int64.schema().type());
+    assertEquals(5L, int64.value());
 
     final SchemaAndValue bool =
         converter.toConnectData("users", HexFormat.of().parseHex("0000000001020c0801"));
-    assertEquals("google.protobuf.BoolValue", bool.schema().name());
-    assertEquals(true, ((Struct) bool.value()).get("value"));
+    assertEquals(Schema.Type.BOOLEAN, bool.schema().type());
+    assertEquals(true, bool.value());
 
     final SchemaAndValue bytes =
         converter.toConnectData("users", HexFormat.of().parseHex("000000000102100a020102"));
-    assertEquals("google.protobuf.BytesValue", bytes.schema().name());
-    assertEquals(
-        ByteBuffer.wrap(new byte[] {1, 2}),
-        ByteBuffer.wrap((byte[]) ((Struct) bytes.value()).get("value")));
+    assertEquals(Schema.Type.BYTES, bytes.schema().type());
+    assertEquals(ByteBuffer.wrap(new byte[] {1, 2}), bytes.value());
 
     final SchemaAndValue first =
         converter.toConnectData("users", HexFormat.of().parseHex("00000000010009000000000000f83f"));
-    assertEquals("google.protobuf.DoubleValue", first.schema().name());
-    assertEquals(1.5, ((Struct) first.value()).get("value"));
+    assertEquals(Schema.Type.FLOAT64, first.schema().type());
+    assertEquals(1.5, first.value());
   }
 
   @Test
@@ -634,8 +635,8 @@ class ProtobufConverterTest {
     assertEquals("Ada", event.getString("name"));
     assertTrue(decoded.schema().field("name").schema().isOptional());
     assertEquals("X", event.getStruct("header").getStruct("detail").getString("id"));
-    assertEquals("Y", event.getStruct("label").getString("value"));
-    assertEquals(42L, event.getStruct("timestamp").getInt64("seconds"));
+    assertEquals("Y", event.getString("label"));
+    assertEquals(new java.util.Date(42_000L), event.get("timestamp"));
     converter.toConnectData("events", bytes);
     assertEquals(
         List.of(
@@ -644,6 +645,564 @@ class ProtobufConverterTest {
             "GET /subjects/detail/versions/3",
             "GET /subjects/unused/versions/1"),
         registry.requestPaths());
+  }
+
+  @Test
+  void roundTripsTimestampAsGoogleProtobufTimestamp() {
+    converter.configure(config(false), false);
+
+    final Schema schema =
+        SchemaBuilder.struct()
+            .name("com.example.Event")
+            .field("name", Schema.STRING_SCHEMA)
+            .field("created", org.apache.kafka.connect.data.Timestamp.SCHEMA)
+            .field("deleted", org.apache.kafka.connect.data.Timestamp.builder().optional().build())
+            .field(
+                "history",
+                SchemaBuilder.array(org.apache.kafka.connect.data.Timestamp.SCHEMA).build())
+            .build();
+    final java.util.Date created = new java.util.Date(1_700_000_000_123L);
+    final java.util.Date before = new java.util.Date(-1_500L);
+    final Struct value =
+        new Struct(schema)
+            .put("name", "login")
+            .put("created", created)
+            .put("history", List.of(before, created));
+
+    final byte[] bytes = converter.fromConnectData("events", schema, value);
+
+    final String proto = registry.schemaForSubject("events-value");
+    assertTrue(proto.contains("import \"google/protobuf/timestamp.proto\";"), proto);
+    assertTrue(proto.contains(".google.protobuf.Timestamp created"), proto);
+    assertTrue(proto.contains("repeated .google.protobuf.Timestamp history"), proto);
+    assertFalse(proto.contains("__timestamp"), proto);
+
+    final SchemaAndValue decoded = converter.toConnectData("events", bytes);
+    final Struct event = (Struct) decoded.value();
+    assertEquals("login", event.getString("name"));
+    assertEquals(created, event.get("created"));
+    assertNull(event.get("deleted"));
+    assertEquals(List.of(before, created), event.get("history"));
+    assertEquals(
+        org.apache.kafka.connect.data.Timestamp.LOGICAL_NAME,
+        decoded.schema().field("created").schema().name());
+  }
+
+  @Test
+  void writesWrappersForPrimitiveRootSchemas() {
+    converter.configure(config(false), false);
+
+    final byte[] string = converter.fromConnectData("t", Schema.STRING_SCHEMA, "hello");
+    assertEquals("google.protobuf.StringValue", registeredName("t-value"));
+    final SchemaAndValue decodedString = converter.toConnectData("t", string);
+    assertEquals(Schema.Type.STRING, decodedString.schema().type());
+    assertEquals("hello", decodedString.value());
+
+    final SchemaAndValue int64 =
+        converter.toConnectData("t", converter.fromConnectData("t", Schema.INT64_SCHEMA, 5L));
+    assertEquals(Schema.Type.INT64, int64.schema().type());
+    assertEquals(5L, int64.value());
+  }
+
+  @Test
+  void readsWrapperRecordsAsPrimitives() {
+    converter.configure(config(false), true);
+    registry.addSchema(
+        1,
+        """
+        syntax = "proto3";
+        package google.protobuf;
+
+        message Int64Value {
+          int64 value = 1;
+        }
+        message StringValue {
+          string value = 1;
+        }
+        """,
+        List.of());
+
+    final SchemaAndValue string =
+        converter.toConnectData("users", HexFormat.of().parseHex("000000000102020a0568656c6c6f"));
+    assertEquals(Schema.Type.STRING, string.schema().type());
+    assertEquals("hello", string.value());
+  }
+
+  @Test
+  void rejectsTimestampAsWriteRoot() {
+    converter.configure(config(false), false);
+
+    assertThrows(
+        org.apache.kafka.connect.errors.DataException.class,
+        () ->
+            converter.fromConnectData(
+                "events", org.apache.kafka.connect.data.Timestamp.SCHEMA, new java.util.Date(5)));
+  }
+
+  @Test
+  void roundTripsTimestampsInMapValues() {
+    converter.configure(config(false), false);
+    final Schema schema =
+        SchemaBuilder.struct()
+            .name("com.example.Audit")
+            .field(
+                "seen",
+                SchemaBuilder.map(
+                        Schema.STRING_SCHEMA, org.apache.kafka.connect.data.Timestamp.SCHEMA)
+                    .build())
+            .build();
+    final java.util.Date date = new java.util.Date(1_700_000_000_123L);
+    final Struct value = new Struct(schema).put("seen", Map.of("a", date));
+
+    final byte[] bytes = converter.fromConnectData("audit", schema, value);
+
+    final Struct decoded = (Struct) converter.toConnectData("audit", bytes).value();
+    assertEquals(Map.of("a", date), decoded.get("seen"));
+  }
+
+  @Test
+  void readsTimestampFieldsAsLogicalTypes() throws IOException {
+    converter.configure(config(false), false);
+    registry.addSchema(
+        1,
+        """
+        syntax = "proto3";
+        package common;
+        import "google/protobuf/timestamp.proto";
+        import "google/protobuf/wrappers.proto";
+        message Event {
+          google.protobuf.Timestamp timestamp = 1;
+          google.protobuf.Timestamp missing = 2;
+          google.protobuf.StringValue label = 3;
+        }
+        """,
+        List.of());
+    final FileDescriptor file =
+        protoFile(
+            "event.proto",
+            "common",
+            List.of(WrappersProto.getDescriptor(), TimestampProto.getDescriptor()),
+            messageType(
+                "Event",
+                field("timestamp", 1, ".google.protobuf.Timestamp"),
+                field("missing", 2, ".google.protobuf.Timestamp"),
+                field("label", 3, ".google.protobuf.StringValue")));
+    final byte[] bytes =
+        wire(
+            1,
+            dynamic(
+                file.findMessageTypeByName("Event"),
+                "timestamp",
+                Timestamp.newBuilder().setSeconds(42).setNanos(5_000_000).build(),
+                "label",
+                StringValue.of("Y")));
+
+    final SchemaAndValue decoded = converter.toConnectData("events", bytes);
+    final Struct event = (Struct) decoded.value();
+    assertEquals(new java.util.Date(42_005L), event.get("timestamp"));
+    assertNull(event.get("missing"));
+    assertEquals("Y", event.getString("label"));
+    assertTrue(decoded.schema().field("timestamp").schema().isOptional());
+  }
+
+  @Test
+  void readsWrapperFieldsAsOptionalPrimitives() throws IOException {
+    converter.configure(config(false), false);
+    registry.addSchema(
+        1,
+        """
+        syntax = "proto3";
+        package common;
+        import "google/protobuf/wrappers.proto";
+        message Event {
+          google.protobuf.StringValue label = 1;
+          google.protobuf.StringValue missing = 2;
+          google.protobuf.UInt32Value count = 3;
+          google.protobuf.Int32Value small = 4;
+          google.protobuf.BytesValue blob = 5;
+          google.protobuf.BoolValue flag = 6;
+          repeated google.protobuf.StringValue labels = 7;
+          map<string, google.protobuf.Int64Value> totals = 8;
+        }
+        """,
+        List.of());
+    final DescriptorProto entry =
+        messageType(
+                "TotalsEntry",
+                field("key", 1, Type.TYPE_STRING),
+                field("value", 2, ".google.protobuf.Int64Value"))
+            .toBuilder()
+            .setOptions(
+                com.google.protobuf.DescriptorProtos.MessageOptions.newBuilder().setMapEntry(true))
+            .build();
+    final DescriptorProto event =
+        messageType(
+                "Event",
+                field("label", 1, ".google.protobuf.StringValue"),
+                field("missing", 2, ".google.protobuf.StringValue"),
+                field("count", 3, ".google.protobuf.UInt32Value"),
+                field("small", 4, ".google.protobuf.Int32Value"),
+                field("blob", 5, ".google.protobuf.BytesValue"),
+                field("flag", 6, ".google.protobuf.BoolValue"),
+                field("labels", 7, ".google.protobuf.StringValue").setLabel(Label.LABEL_REPEATED),
+                field("totals", 8, ".common.Event.TotalsEntry").setLabel(Label.LABEL_REPEATED))
+            .toBuilder()
+            .addNestedType(entry)
+            .build();
+    final FileDescriptor file =
+        protoFile("event.proto", "common", List.of(WrappersProto.getDescriptor()), event);
+    final Descriptor eventType = file.findMessageTypeByName("Event");
+    final Descriptor entryType = eventType.findNestedTypeByName("TotalsEntry");
+    final byte[] bytes =
+        wire(
+            1,
+            DynamicMessage.newBuilder(eventType)
+                .setField(eventType.findFieldByName("label"), StringValue.of("Y"))
+                .setField(
+                    eventType.findFieldByName("count"),
+                    com.google.protobuf.UInt32Value.of(0xF0000000))
+                .setField(eventType.findFieldByName("small"), com.google.protobuf.Int32Value.of(0))
+                .setField(
+                    eventType.findFieldByName("blob"),
+                    com.google.protobuf.BytesValue.of(ByteString.copyFromUtf8("ab")))
+                .setField(
+                    eventType.findFieldByName("flag"), com.google.protobuf.BoolValue.of(false))
+                .addRepeatedField(eventType.findFieldByName("labels"), StringValue.of("a"))
+                .addRepeatedField(eventType.findFieldByName("labels"), StringValue.of(""))
+                .addRepeatedField(
+                    eventType.findFieldByName("totals"),
+                    dynamic(entryType, "key", "k", "value", com.google.protobuf.Int64Value.of(7L)))
+                .build());
+
+    final SchemaAndValue decoded = converter.toConnectData("events", bytes);
+    final Schema schema = decoded.schema();
+    final Struct event1 = (Struct) decoded.value();
+    assertEquals("Y", event1.getString("label"));
+    assertNull(event1.get("missing"));
+    assertEquals(0xF0000000L, event1.get("count"));
+    assertEquals(0, event1.get("small"));
+    assertEquals(java.nio.ByteBuffer.wrap("ab".getBytes()), event1.get("blob"));
+    assertEquals(false, event1.get("flag"));
+    assertEquals(List.of("a", ""), event1.get("labels"));
+    assertEquals(Map.of("k", 7L), event1.get("totals"));
+
+    assertEquals(Schema.Type.STRING, schema.field("label").schema().type());
+    assertTrue(schema.field("label").schema().isOptional());
+    assertEquals(Schema.Type.STRING, schema.field("missing").schema().type());
+    assertEquals(Schema.Type.INT64, schema.field("count").schema().type());
+    assertEquals(Schema.Type.INT32, schema.field("small").schema().type());
+    assertEquals(Schema.Type.BYTES, schema.field("blob").schema().type());
+    assertEquals(Schema.Type.BOOLEAN, schema.field("flag").schema().type());
+    assertEquals(Schema.Type.STRING, schema.field("labels").schema().valueSchema().type());
+    assertEquals(Schema.Type.INT64, schema.field("totals").schema().valueSchema().type());
+    assertTrue(schema.field("totals").schema().valueSchema().isOptional());
+  }
+
+  @Test
+  void readsMapWithRepeatedKeysUsingTheLastEntry() throws IOException {
+    converter.configure(config(false), false);
+    registry.addSchema(
+        1,
+        """
+        syntax = "proto3";
+        package common;
+        import "google/protobuf/timestamp.proto";
+        message Inner { google.protobuf.Timestamp ts = 1; }
+        message Event { map<string, Inner> entries = 1; }
+        """,
+        List.of());
+    final DescriptorProto entry =
+        messageType(
+                "EntriesEntry",
+                field("key", 1, Type.TYPE_STRING),
+                field("value", 2, ".common.Inner"))
+            .toBuilder()
+            .setOptions(
+                com.google.protobuf.DescriptorProtos.MessageOptions.newBuilder().setMapEntry(true))
+            .build();
+    final DescriptorProto event =
+        messageType(
+                "Event",
+                field("entries", 1, ".common.Event.EntriesEntry").setLabel(Label.LABEL_REPEATED))
+            .toBuilder()
+            .addNestedType(entry)
+            .build();
+    final FileDescriptor file =
+        protoFile(
+            "event.proto",
+            "common",
+            List.of(TimestampProto.getDescriptor()),
+            messageType("Inner", field("ts", 1, ".google.protobuf.Timestamp")),
+            event);
+    final Descriptor inner = file.findMessageTypeByName("Inner");
+    final Descriptor eventType = file.findMessageTypeByName("Event");
+    final Descriptor entryType = eventType.findNestedTypeByName("EntriesEntry");
+    final Message unset = dynamic(inner);
+    final Message noon = dynamic(inner, "ts", Timestamp.newBuilder().setSeconds(12).build());
+    final Message afternoon = dynamic(inner, "ts", Timestamp.newBuilder().setSeconds(13).build());
+    final byte[] bytes =
+        wire(
+            1,
+            DynamicMessage.newBuilder(eventType)
+                .addRepeatedField(
+                    eventType.findFieldByName("entries"),
+                    dynamic(entryType, "key", "a", "value", unset))
+                .addRepeatedField(
+                    eventType.findFieldByName("entries"),
+                    dynamic(entryType, "key", "b", "value", noon))
+                .addRepeatedField(
+                    eventType.findFieldByName("entries"),
+                    dynamic(entryType, "key", "a", "value", afternoon))
+                .build());
+
+    final Struct decoded = (Struct) converter.toConnectData("events", bytes).value();
+    final Map<?, ?> entries = (Map<?, ?>) decoded.get("entries");
+    assertEquals(List.of("a", "b"), List.copyOf(entries.keySet()));
+    assertEquals(new java.util.Date(13_000L), ((Struct) entries.get("a")).get("ts"));
+    assertEquals(new java.util.Date(12_000L), ((Struct) entries.get("b")).get("ts"));
+  }
+
+  @Test
+  void rejectsUnmappedLogicalTypesAsRecords() {
+    converter.configure(config(false), false);
+    final java.util.Date date = new java.util.Date(86_400_000L);
+
+    final DataException dateError =
+        assertThrows(
+            DataException.class,
+            () ->
+                converter.fromConnectData(
+                    "events", org.apache.kafka.connect.data.Date.SCHEMA, date));
+    assertTrue(dateError.getMessage().contains("org.apache.kafka.connect.data.Date"));
+    assertThrows(
+        DataException.class,
+        () -> converter.fromConnectData("events", org.apache.kafka.connect.data.Time.SCHEMA, date));
+    assertThrows(
+        DataException.class,
+        () ->
+            converter.fromConnectData(
+                "events",
+                org.apache.kafka.connect.data.Decimal.schema(2),
+                new java.math.BigDecimal("1.23")));
+    assertThrows(
+        DataException.class,
+        () ->
+            converter.fromConnectData(
+                "events", org.apache.kafka.connect.data.Timestamp.SCHEMA, date));
+    assertEquals(List.of(), registry.requestPaths());
+  }
+
+  @Test
+  void rejectsUnmappedLogicalTypesInFieldsWithTheFieldPath() {
+    converter.configure(config(false), false);
+    final Schema date = org.apache.kafka.connect.data.Date.SCHEMA;
+    final Schema inner = SchemaBuilder.struct().name("Inner").field("when", date).build();
+    final Schema decimal = org.apache.kafka.connect.data.Decimal.schema(2);
+
+    final Map<String, Schema> schemas = new java.util.LinkedHashMap<>();
+    schemas.put("day", SchemaBuilder.struct().field("day", date).build());
+    schemas.put(
+        "time",
+        SchemaBuilder.struct().field("time", org.apache.kafka.connect.data.Time.SCHEMA).build());
+    schemas.put("price", SchemaBuilder.struct().field("price", decimal).build());
+    schemas.put("optional", SchemaBuilder.struct().field("optional", optionalOf(date)).build());
+    schemas.put("nested.when", SchemaBuilder.struct().field("nested", inner).build());
+    schemas.put(
+        "days[]", SchemaBuilder.struct().field("days", SchemaBuilder.array(date).build()).build());
+    schemas.put(
+        "byDay{value}",
+        SchemaBuilder.struct()
+            .field("byDay", SchemaBuilder.map(Schema.STRING_SCHEMA, date).build())
+            .build());
+    schemas.put(
+        "byDay{key}",
+        SchemaBuilder.struct()
+            .field("byDay", SchemaBuilder.map(date, Schema.STRING_SCHEMA).build())
+            .build());
+    schemas.put(
+        "list[].when",
+        SchemaBuilder.struct().field("list", SchemaBuilder.array(inner).build()).build());
+
+    schemas.forEach(
+        (path, schema) -> {
+          final DataException error =
+              assertThrows(
+                  DataException.class,
+                  () -> converter.fromConnectData("events", schema, new Struct(schema)),
+                  path);
+          assertTrue(error.getMessage().contains("in field '" + path + "'"), error.getMessage());
+          assertTrue(
+              error.getMessage().startsWith("Unsupported logical type "), error.getMessage());
+        });
+    assertEquals(List.of(), registry.requestPaths());
+  }
+
+  private static Schema optionalOf(Schema schema) {
+    return new SchemaBuilder(schema.type()).name(schema.name()).version(1).optional().build();
+  }
+
+  @Test
+  void rejectsStructsThatLookLikeATimestampMarker() {
+    converter.configure(config(false), false);
+    final Schema numbers =
+        SchemaBuilder.struct()
+            .name("Look")
+            .field("__timestamp_seconds", Schema.INT64_SCHEMA)
+            .field("__timestamp_nanos", Schema.INT32_SCHEMA)
+            .build();
+    final Schema strings =
+        SchemaBuilder.struct()
+            .name("Look")
+            .field("__timestamp_seconds", Schema.STRING_SCHEMA)
+            .field("__timestamp_nanos", Schema.STRING_SCHEMA)
+            .build();
+
+    final Struct numbersValue =
+        new Struct(numbers).put("__timestamp_seconds", 5L).put("__timestamp_nanos", 7);
+    final Struct stringsValue =
+        new Struct(strings).put("__timestamp_seconds", "a").put("__timestamp_nanos", "b");
+
+    for (Struct lookValue : List.of(numbersValue, stringsValue)) {
+      final Schema look = lookValue.schema();
+      final Schema outer = SchemaBuilder.struct().name("Outer").field("look", look).build();
+      final DataException error =
+          assertThrows(
+              DataException.class,
+              () ->
+                  converter.fromConnectData(
+                      "events", outer, new Struct(outer).put("look", lookValue)));
+      assertTrue(error.getMessage().contains("in field 'look'"), error.getMessage());
+      assertTrue(error.getMessage().contains("reserved"), error.getMessage());
+    }
+    assertThrows(
+        DataException.class, () -> converter.fromConnectData("events", numbers, numbersValue));
+    assertEquals(List.of(), registry.requestPaths());
+  }
+
+  @Test
+  void writesStructsThatOnlyShareOneNameWithATimestampMarker() {
+    converter.configure(config(false), false);
+    final Schema schema =
+        SchemaBuilder.struct()
+            .name("Partial")
+            .field("__timestamp_seconds", Schema.INT64_SCHEMA)
+            .field("other", Schema.INT32_SCHEMA)
+            .build();
+
+    final byte[] bytes =
+        converter.fromConnectData(
+            "events", schema, new Struct(schema).put("__timestamp_seconds", 5L).put("other", 7));
+
+    final Struct decoded = (Struct) converter.toConnectData("events", bytes).value();
+    assertEquals(5L, decoded.get("__timestamp_seconds"));
+    assertEquals(7, decoded.get("other"));
+  }
+
+  @Test
+  void writesPrimitiveRecordsWithACustomSchemaName() {
+    converter.configure(config(false), false);
+    final Schema schema = SchemaBuilder.int32().name("com.acme.Custom").build();
+
+    final byte[] bytes = converter.fromConnectData("events", schema, 5);
+
+    final SchemaAndValue decoded = converter.toConnectData("events", bytes);
+    assertEquals(Schema.Type.INT32, decoded.schema().type());
+    assertEquals(5, decoded.value());
+  }
+
+  @Test
+  void readsTheSameSchemaInstanceForEveryRecordOfASchema() {
+    converter.configure(config(false), false);
+    final Schema schema =
+        SchemaBuilder.struct()
+            .name("WithTs")
+            .field("name", Schema.STRING_SCHEMA)
+            .field("at", org.apache.kafka.connect.data.Timestamp.SCHEMA)
+            .build();
+    final Struct value = new Struct(schema).put("name", "a").put("at", new java.util.Date(1_000L));
+    final byte[] bytes = converter.fromConnectData("events", schema, value);
+
+    final SchemaAndValue first = converter.toConnectData("events", bytes);
+    final SchemaAndValue second = converter.toConnectData("events", bytes);
+
+    assertSame(first.schema(), second.schema());
+    assertEquals(first.value(), second.value());
+    assertSame(first.schema(), ((Struct) second.value()).schema());
+  }
+
+  @Test
+  void readsMessagesNamedLikeWrappersWithAnotherFieldTypeAsStructs() {
+    converter.configure(config(false), true);
+    registry.addSchema(
+        1,
+        """
+        syntax = "proto3";
+        package google.protobuf;
+
+        message StringValue {
+          bytes value = 1;
+        }
+        """,
+        List.of());
+    registry.addSchema(
+        2,
+        """
+        syntax = "proto3";
+        package google.protobuf;
+
+        message Int32Value {
+          string value = 1;
+        }
+        """,
+        List.of());
+
+    final SchemaAndValue bytes =
+        converter.toConnectData("users", HexFormat.of().parseHex("0000000001000a03616263"));
+    assertEquals(Schema.Type.STRUCT, bytes.schema().type());
+    assertEquals(Schema.Type.BYTES, bytes.schema().field("value").schema().type());
+    assertArrayEquals(
+        "abc".getBytes(StandardCharsets.UTF_8), (byte[]) ((Struct) bytes.value()).get("value"));
+
+    final SchemaAndValue string =
+        converter.toConnectData("users", HexFormat.of().parseHex("0000000002000a0137"));
+    assertEquals(Schema.Type.STRUCT, string.schema().type());
+    assertEquals("7", ((Struct) string.value()).get("value"));
+  }
+
+  @Test
+  void readsWrapperNamedFieldsWithAnotherFieldTypeAsStructs() {
+    converter.configure(config(false), true);
+    registry.addSchema(
+        1,
+        """
+        syntax = "proto3";
+        package google.protobuf;
+
+        message StringValue {
+          bytes value = 1;
+        }
+        message Holder {
+          StringValue label = 1;
+        }
+        """,
+        List.of());
+
+    final SchemaAndValue decoded =
+        converter.toConnectData("users", HexFormat.of().parseHex("000000000102020a050a03616263"));
+
+    final Struct label = (Struct) ((Struct) decoded.value()).get("label");
+    assertEquals(Schema.Type.STRUCT, decoded.schema().field("label").schema().type());
+    assertArrayEquals("abc".getBytes(StandardCharsets.UTF_8), (byte[]) label.get("value"));
+  }
+
+  private String registeredName(String subject) {
+    final String proto = registry.schemaForSubject(subject);
+    final java.util.regex.Matcher matcher =
+        java.util.regex.Pattern.compile("package ([\\w.]+);").matcher(proto);
+    final java.util.regex.Matcher message =
+        java.util.regex.Pattern.compile("message (\\w+)").matcher(proto);
+    assertTrue(matcher.find() && message.find(), proto);
+    return matcher.group(1) + "." + message.group(1);
   }
 
   @Test
@@ -874,11 +1433,11 @@ class ProtobufConverterTest {
                     dynamic(
                         file.findMessageTypeByName("Origin"), "service", StringValue.of("B")))));
     final Struct event = (Struct) converter.toConnectData("events", bytes).value();
-    assertEquals("E", event.getStruct("event_id").getString("value"));
+    assertEquals("E", event.getString("event_id"));
     final Struct header = event.getStruct("header");
     assertEquals("P", header.getString("source"));
-    assertEquals("A", header.getStruct("trace_id").getString("value"));
-    assertEquals("B", header.getStruct("origin").getStruct("service").getString("value"));
+    assertEquals("A", header.getString("trace_id"));
+    assertEquals("B", header.getStruct("origin").getString("service"));
     final Struct sequence = header.getStruct("sequence");
     assertEquals(2, sequence.getInt32("index"));
     assertEquals(3, sequence.getInt32("count"));

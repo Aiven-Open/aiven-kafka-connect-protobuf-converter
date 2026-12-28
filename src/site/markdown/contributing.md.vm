@@ -129,21 +129,10 @@ Tests
 
 Tests must be included for any new features.
 
-`src/test/java/.../ProtobufConverterTest.java` uses an in-JVM
-`MockWebServer` that implements the small subset of the Schema Registry REST API
-used by Karapace. It verifies:
-
-- magic byte, schema id and message indexes;
-- hand-written wire-format payloads with an omitted index array;
-- Connect `Struct` round-trip including optional fields;
-- subject naming via `TopicNameStrategy`, `RecordNameStrategy`, and
-  `TopicRecordNameStrategy`;
-- prefixed basic-auth credentials reaching the HTTP request;
-- `auto.register.schemas=false` using schema lookup;
-- tombstones, empty payloads and bad magic bytes;
-- missing URL validation.
-
-The suite runs entirely in-JVM; no external registry is required.
+The unit tests, such as `src/test/java/.../ProtobufConverterTest.java`, use an
+in-JVM `MockWebServer` that implements the small subset of the Schema Registry
+REST API used by Karapace. The suite runs entirely in-JVM; no external registry
+is required.
 
 `./mvnw verify` also loads and configures the converter from the assembled plugin
 ZIP in an isolated class loader, without the provided Apicurio converter JAR
@@ -151,7 +140,8 @@ from the test classpath.
 
 `./mvnw -Pkarapace-integration verify` runs the opt-in integration tests against
 a live Kafka and the testkit's Karapace container on a shared container network.
-They require Docker, access to the container images, and sufficient memory.
+They require a Docker-compatible container runtime with its socket available to
+Testcontainers, access to the container images, and sufficient memory.
 
 Please ensure that any code passes `./mvnw clean verify` before submitting it.
 

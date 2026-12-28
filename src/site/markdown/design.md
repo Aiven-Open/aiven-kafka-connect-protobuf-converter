@@ -43,6 +43,8 @@ but never calls an Apicurio registry:
   maps (a nested `<Name>Entry` message with `key = 1` and `value = 2` used by a
   `repeated` field) are read back as Connect types. The schema text exchanged
   with the registry is never changed.
+- `LogicalTypes` – maps common logical types from Google wrapper to and from Connect types
+  (see Logical types below).
 - `ProtobufData` (Apicurio) – maps Connect `Struct`/`Schema` values to and from
   `DynamicMessage`.
 
@@ -65,6 +67,26 @@ types:
 
 Nullability is not affected: a field is optional only if the registered schema
 marks it `optional`.
+
+## Logical types
+
+The mapping follows other Protobuf converters with their default settings:
+
+| Protobuf | Connect |
+| --- | --- |
+| `google.protobuf.Timestamp` field | optional `Timestamp`; `null` when the field is not set |
+| record that is a `StringValue`, `Int32Value`, `Int64Value`, `UInt32Value`, `UInt64Value`, `FloatValue`, `DoubleValue`, `BoolValue` or `BytesValue` | `STRING`, `INT32`, `INT64`, `INT64`, `INT64`, `FLOAT32`, `FLOAT64`, `BOOLEAN`, `BYTES` |
+| wrapper used as a field of a message (also list item or map value) | optional primitive as above, `null` when the field is not set |
+
+On writes, a `Timestamp` becomes a `google.protobuf.Timestamp` that is imported
+from `google/protobuf/timestamp.proto` (seconds and nanoseconds, so the
+millisecond value is exact, also before 1970), and a record with a primitive
+schema is written as the matching wrapper message, registered in the
+`google.protobuf` package as other Protobuf converters do. `Date`, `Time` and
+`Decimal` are not mapped yet. Apicurio's `ProtobufData` only knows structs and
+primitives, so `Timestamp` fields are written as a marker message that
+`StandardSchemaNaming` replaces with the well-known type before the schema is
+registered; the payload is identical.
 
 ## Wire format
 

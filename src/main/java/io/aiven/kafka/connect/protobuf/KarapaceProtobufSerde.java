@@ -89,7 +89,12 @@ final class KarapaceProtobufSerde {
     @Override
     public void serializeData(ParsedSchema<ProtobufSchema> schema, Message data, OutputStream out)
         throws IOException {
-      MessageIndexes.write(MessageIndexes.fromDescriptor(data.getDescriptorForType()), out);
+      final Descriptor descriptor = data.getDescriptorForType();
+      final List<Integer> indexes = MessageIndexes.fromDescriptor(descriptor);
+      if (indexes.size() == 1) {
+        indexes.set(0, LogicalTypes.registeredIndex(descriptor, indexes.get(0)));
+      }
+      MessageIndexes.write(indexes, out);
       data.writeTo(out);
     }
   }

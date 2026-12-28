@@ -20,13 +20,18 @@ import com.google.protobuf.DescriptorProtos.FieldDescriptorProto;
 import com.google.protobuf.DescriptorProtos.FileDescriptorProto;
 import com.google.protobuf.DescriptorProtos.ServiceDescriptorProto;
 import com.google.protobuf.Descriptors.FileDescriptor;
+import com.google.protobuf.TimestampProto;
 import io.apicurio.registry.resolver.ParsedSchema;
 import io.apicurio.registry.resolver.ParsedSchemaImpl;
 import io.apicurio.registry.utils.protobuf.schema.FileDescriptorUtils;
 import io.apicurio.registry.utils.protobuf.schema.ProtobufSchema;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import org.apache.kafka.connect.data.Field;
 import org.apache.kafka.connect.data.Schema;
 import org.apache.kafka.connect.data.SchemaBuilder;
@@ -101,6 +106,7 @@ final class StandardSchemaNaming {
     }
 
     final FileDescriptorProto.Builder file = descriptor.toProto().toBuilder();
+    final boolean timestamps = replaceTimestampMarkers(file, internalPackage);
     final int rootIndex = rootMessageIndex(file);
 
     final DesiredName desired = decode(internalPackage);
@@ -120,9 +126,12 @@ final class StandardSchemaNaming {
     rewriteTypeNames(file, names);
 
     try {
+      final List<FileDescriptor> dependencies = new ArrayList<>(descriptor.getDependencies());
+      if (timestamps) {
+        dependencies.add(TimestampProto.getDescriptor());
+      }
       final FileDescriptor normalized =
-          FileDescriptor.buildFrom(
-              file.build(), descriptor.getDependencies().toArray(new FileDescriptor[0]));
+          FileDescriptor.buildFrom(file.build(), dependencies.toArray(new FileDescriptor[0]));
       final ProtobufSchema normalizedSchema =
           new ProtobufSchema(
               normalized, FileDescriptorUtils.fileDescriptorToProtoFile(file.build()));
@@ -161,6 +170,47 @@ final class StandardSchemaNaming {
 
     final String messageName = descriptor.getMessageTypes().get(0).getName();
     return packageName.isEmpty() ? messageName : packageName + "." + messageName;
+  }
+
+  /**
+   * Replaces the marker messages generated for Connect timestamps by {@code
+   * google.protobuf.Timestamp}. Their fields have the same numbers and types, so the payload is
+   * unchanged.
+   *
+   * @return true if the schema now imports the Timestamp file
+   */
+  private static boolean replaceTimestampMarkers(
+      FileDescriptorProto.Builder file, String internalPackage) {
+    final String prefix = "." + internalPackage + ".";
+    final Set<String> markers = new HashSet<>();
+    for (int i = file.getMessageTypeCount() - 1; i >= 0; i--) {
+      if (LogicalTypes.isTimestampMarker(file.getMessageType(i))) {
+        markers.add(prefix + file.getMessageType(i).getName());
+        file.removeMessageType(i);
+      }
+    }
+    if (markers.isEmpty()) {
+      return false;
+    }
+    for (int i = 0; i < file.getMessageTypeCount(); i++) {
+      replaceMarkerTypes(file.getMessageTypeBuilder(i), markers);
+    }
+    if (!file.getDependencyList().contains(LogicalTypes.TIMESTAMP_FILE)) {
+      file.addDependency(LogicalTypes.TIMESTAMP_FILE);
+    }
+    return true;
+  }
+
+  private static void replaceMarkerTypes(DescriptorProto.Builder message, Set<String> markers) {
+    for (int i = 0; i < message.getFieldCount(); i++) {
+      final FieldDescriptorProto.Builder field = message.getFieldBuilder(i);
+      if (field.hasTypeName() && markers.contains(field.getTypeName())) {
+        field.setTypeName("." + LogicalTypes.TIMESTAMP_TYPE);
+      }
+    }
+    for (int i = 0; i < message.getNestedTypeCount(); i++) {
+      replaceMarkerTypes(message.getNestedTypeBuilder(i), markers);
+    }
   }
 
   private static int rootMessageIndex(FileDescriptorProto.Builder file) {
