@@ -37,6 +37,16 @@ import org.apache.kafka.connect.data.SchemaBuilder;
  *   <li>wrapper types used as fields of another message (also as list items and map values) are
  *       optional Connect primitives, {@code null} when the field is not set, and a record that is
  *       itself a Timestamp is read as a struct with {@code seconds} and {@code nanos};
+ *   <li>a {@code google.type.Date} field is a Connect {@code Date} (midnight UTC), a {@code
+ *       google.type.TimeOfDay} field is a Connect {@code Time} (milliseconds, the nanoseconds below
+ *       are dropped), and a {@code confluent.type.Decimal} field is a Connect {@code Decimal}; all
+ *       optional and {@code null} when the field is not set. A {@code Date} or {@code TimeOfDay}
+ *       that is not valid, such as month 13 or a field that is not set, fails with a {@code
+ *       DataException}. The scale and the precision of a {@code Decimal} schema come from the
+ *       {@code scale} and {@code precision} parameters of the {@code (confluent.field_meta)} option
+ *       of the field, and are 0 and unset without it, also for the value of a map, which cannot
+ *       have the option. The scale of a value is always the one it was written with. These three
+ *       are read, but writing them is not supported, see {@link LogicalTypeWriter#checkSupported};
  *   <li>{@code UInt32Value} is read as {@code INT64}, so every value fits. {@code UInt64Value} is
  *       read as {@code INT64} too, so a value above {@code Long.MAX_VALUE} is read as a negative
  *       number, the same as a plain {@code uint64} field.
@@ -94,7 +104,7 @@ final class LogicalTypes {
 
   /** See {@link LogicalTypeReader#toConnect}. */
   static SchemaAndValue toConnect(
-      Message message, SchemaAndValue decoded, Map<Schema, Schema> readSchemas) {
+      Message message, SchemaAndValue decoded, Map<Descriptor, Schema> readSchemas) {
     return LogicalTypeReader.toConnect(message, decoded, readSchemas);
   }
 

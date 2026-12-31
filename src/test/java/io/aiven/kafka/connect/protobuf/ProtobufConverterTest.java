@@ -46,6 +46,7 @@ import io.apicurio.registry.resolver.ParsedSchema;
 import io.apicurio.registry.resolver.ParsedSchemaImpl;
 import io.apicurio.registry.serde.protobuf.ProtobufSchemaParser;
 import io.apicurio.registry.utils.converter.protobuf.ProtobufData;
+import io.apicurio.registry.utils.protobuf.schema.FileDescriptorUtils;
 import io.apicurio.registry.utils.protobuf.schema.ProtobufSchema;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -963,7 +964,7 @@ class ProtobufConverterTest {
   }
 
   @Test
-  void rejectsUnmappedLogicalTypesAsRecords() {
+  void rejectsWritingUnsupportedLogicalTypesAsRecords() {
     converter.configure(config(false), false);
     final java.util.Date date = new java.util.Date(86_400_000L);
 
@@ -993,7 +994,7 @@ class ProtobufConverterTest {
   }
 
   @Test
-  void rejectsUnmappedLogicalTypesInFieldsWithTheFieldPath() {
+  void rejectsWritingUnsupportedLogicalTypesInFieldsWithTheFieldPath() {
     converter.configure(config(false), false);
     final Schema date = org.apache.kafka.connect.data.Date.SCHEMA;
     final Schema inner = SchemaBuilder.struct().name("Inner").field("when", date).build();
@@ -1031,8 +1032,7 @@ class ProtobufConverterTest {
                   () -> converter.fromConnectData("events", schema, new Struct(schema)),
                   path);
           assertTrue(error.getMessage().contains("in field '" + path + "'"), error.getMessage());
-          assertTrue(
-              error.getMessage().startsWith("Unsupported logical type "), error.getMessage());
+          assertTrue(error.getMessage().startsWith("Writing logical type "), error.getMessage());
         });
     assertEquals(List.of(), registry.requestPaths());
   }
@@ -1193,6 +1193,394 @@ class ProtobufConverterTest {
     final Struct label = (Struct) ((Struct) decoded.value()).get("label");
     assertEquals(Schema.Type.STRUCT, decoded.schema().field("label").schema().type());
     assertArrayEquals("abc".getBytes(StandardCharsets.UTF_8), (byte[]) label.get("value"));
+  }
+
+  @Test
+  void readsDateTimeAndDecimalFieldsAsLogicalTypes() throws IOException {
+    converter.configure(config(false), false);
+    registerDecimalSchema(
+        1,
+        """
+        message Event {
+          google.type.Date day = 1;
+          google.type.Date missing = 2;
+          google.type.TimeOfDay at = 3;
+          confluent.type.Decimal price = 4 [(confluent.field_meta) = {
+            params: [
+              { key: "precision", value: "10" },
+              { key: "scale", value: "2" }
+            ]
+          }];
+          confluent.type.Decimal plain = 5;
+          repeated google.type.Date days = 6;
+        }
+        """);
+    final Descriptor event =
+        eventType(
+            messageType(
+                "Event",
+                field("day", 1, ".google.type.Date"),
+                field("missing", 2, ".google.type.Date"),
+                field("at", 3, ".google.type.TimeOfDay"),
+                field("price", 4, ".confluent.type.Decimal"),
+                field("plain", 5, ".confluent.type.Decimal"),
+                field("days", 6, ".google.type.Date").setLabel(Label.LABEL_REPEATED)));
+    final byte[] bytes =
+        wire(
+            1,
+            dynamic(
+                event,
+                "day",
+                dynamic(
+                    wellKnown("google/type/date.proto", "Date"),
+                    "year",
+                    2024,
+                    "month",
+                    2,
+                    "day",
+                    29),
+                "at",
+                dynamic(
+                    wellKnown("google/type/timeofday.proto", "TimeOfDay"),
+                    "hours",
+                    13,
+                    "minutes",
+                    5,
+                    "seconds",
+                    7,
+                    "nanos",
+                    123_999_999),
+                "price",
+                dynamic(
+                    decimalType(),
+                    "value",
+                    ByteString.copyFrom(new java.math.BigInteger("12345").toByteArray()),
+                    "precision",
+                    10,
+                    "scale",
+                    2),
+                "plain",
+                dynamic(
+                    decimalType(),
+                    "value",
+                    ByteString.copyFrom(new java.math.BigInteger("-5").toByteArray()),
+                    "scale",
+                    0)));
+
+    final SchemaAndValue decoded = converter.toConnectData("events", bytes);
+    final Struct value = (Struct) decoded.value();
+    final Schema schema = decoded.schema();
+
+    assertEquals(
+        java.util.Date.from(java.time.Instant.parse("2024-02-29T00:00:00Z")), value.get("day"));
+    assertNull(value.get("missing"));
+    assertEquals(new java.util.Date(((13 * 60 + 5) * 60 + 7) * 1_000L + 123), value.get("at"));
+    assertEquals(new java.math.BigDecimal("123.45"), value.get("price"));
+    assertEquals(new java.math.BigDecimal("-5"), value.get("plain"));
+    assertEquals(List.of(), value.get("days"));
+
+    assertEquals(
+        org.apache.kafka.connect.data.Date.LOGICAL_NAME, schema.field("day").schema().name());
+    assertTrue(schema.field("day").schema().isOptional());
+    assertEquals(
+        org.apache.kafka.connect.data.Time.LOGICAL_NAME, schema.field("at").schema().name());
+    assertEquals(
+        org.apache.kafka.connect.data.Date.LOGICAL_NAME,
+        schema.field("days").schema().valueSchema().name());
+    final Schema price = schema.field("price").schema();
+    assertEquals(org.apache.kafka.connect.data.Decimal.LOGICAL_NAME, price.name());
+    assertEquals("2", price.parameters().get(org.apache.kafka.connect.data.Decimal.SCALE_FIELD));
+    assertEquals("10", price.parameters().get("connect.decimal.precision"));
+    assertTrue(price.isOptional());
+    final Schema plain = schema.field("plain").schema();
+    assertEquals("0", plain.parameters().get(org.apache.kafka.connect.data.Decimal.SCALE_FIELD));
+    assertFalse(plain.parameters().containsKey("connect.decimal.precision"));
+  }
+
+  @Test
+  void readsDateTimeAndDecimalAsMapValues() throws IOException {
+    converter.configure(config(false), false);
+    registerDecimalSchema(
+        1,
+        """
+        message Event {
+          map<string, google.type.Date> days = 1;
+          map<string, confluent.type.Decimal> prices = 2;
+          repeated confluent.type.Decimal totals = 3 [(confluent.field_meta) = {
+            params: [ { key: "scale", value: "3" } ]
+          }];
+        }
+        """);
+    final Descriptor event =
+        eventType(
+            messageType(
+                    "Event",
+                    field("days", 1, ".common.Event.DaysEntry").setLabel(Label.LABEL_REPEATED),
+                    field("prices", 2, ".common.Event.PricesEntry").setLabel(Label.LABEL_REPEATED),
+                    field("totals", 3, ".confluent.type.Decimal").setLabel(Label.LABEL_REPEATED))
+                .toBuilder()
+                .addNestedType(mapEntry("DaysEntry", field("value", 2, ".google.type.Date")))
+                .addNestedType(
+                    mapEntry("PricesEntry", field("value", 2, ".confluent.type.Decimal")))
+                .build());
+    final Descriptor daysEntry = event.findFieldByName("days").getMessageType();
+    final Descriptor pricesEntry = event.findFieldByName("prices").getMessageType();
+    final byte[] bytes =
+        wire(
+            1,
+            DynamicMessage.newBuilder(event)
+                .addRepeatedField(
+                    event.findFieldByName("days"),
+                    dynamic(
+                        daysEntry,
+                        "key",
+                        "a",
+                        "value",
+                        dynamic(
+                            wellKnown("google/type/date.proto", "Date"),
+                            "year",
+                            1970,
+                            "month",
+                            1,
+                            "day",
+                            2)))
+                .addRepeatedField(
+                    event.findFieldByName("prices"),
+                    dynamic(
+                        pricesEntry,
+                        "key",
+                        "p",
+                        "value",
+                        dynamic(
+                            decimalType(),
+                            "value",
+                            ByteString.copyFrom(new java.math.BigInteger("1500").toByteArray()),
+                            "scale",
+                            3)))
+                .addRepeatedField(
+                    event.findFieldByName("totals"),
+                    dynamic(
+                        decimalType(),
+                        "value",
+                        ByteString.copyFrom(new java.math.BigInteger("7").toByteArray()),
+                        "scale",
+                        3))
+                .build());
+
+    final SchemaAndValue decoded = converter.toConnectData("events", bytes);
+    final Struct value = (Struct) decoded.value();
+
+    assertEquals(Map.of("a", new java.util.Date(86_400_000L)), value.get("days"));
+    assertEquals(Map.of("p", new java.math.BigDecimal("1.500")), value.get("prices"));
+    assertEquals(List.of(new java.math.BigDecimal("0.007")), value.get("totals"));
+    assertEquals(
+        "3",
+        decoded
+            .schema()
+            .field("totals")
+            .schema()
+            .valueSchema()
+            .parameters()
+            .get(org.apache.kafka.connect.data.Decimal.SCALE_FIELD));
+    // A field option cannot be set on the value of a map, so its scale is 0.
+    assertEquals(
+        "0",
+        decoded
+            .schema()
+            .field("prices")
+            .schema()
+            .valueSchema()
+            .parameters()
+            .get(org.apache.kafka.connect.data.Decimal.SCALE_FIELD));
+  }
+
+  @Test
+  void readsTheDecimalScaleOfEachSchemaWithTheSameShape() throws IOException {
+    converter.configure(config(false), false);
+    for (int scale : List.of(2, 4)) {
+      registerDecimalSchema(
+          scale,
+          """
+          message Event {
+            confluent.type.Decimal price = 1 [(confluent.field_meta) = {
+              params: [ { key: "scale", value: "%d" } ]
+            }];
+          }
+          """
+              .formatted(scale));
+      final byte[] bytes =
+          wire(
+              scale,
+              dynamic(
+                  eventType(messageType("Event", field("price", 1, ".confluent.type.Decimal"))),
+                  "price",
+                  dynamic(
+                      decimalType(),
+                      "value",
+                      ByteString.copyFrom(new java.math.BigInteger("100").toByteArray()),
+                      "scale",
+                      scale)));
+
+      final SchemaAndValue decoded = converter.toConnectData("events", bytes);
+
+      assertEquals(
+          Integer.toString(scale),
+          decoded
+              .schema()
+              .field("price")
+              .schema()
+              .parameters()
+              .get(org.apache.kafka.connect.data.Decimal.SCALE_FIELD));
+    }
+  }
+
+  @Test
+  void rejectsInvalidDatesAndTimesWithTheirValues() throws IOException {
+    converter.configure(config(false), false);
+    registerDecimalSchema(
+        1,
+        """
+        message Event {
+          google.type.Date day = 1;
+          google.type.TimeOfDay at = 3;
+        }
+        """);
+    final Descriptor event =
+        eventType(
+            messageType(
+                "Event",
+                field("day", 1, ".google.type.Date"),
+                field("at", 3, ".google.type.TimeOfDay")));
+
+    final DataException date =
+        assertThrows(
+            DataException.class,
+            () ->
+                converter.toConnectData(
+                    "events",
+                    wire(
+                        1,
+                        dynamic(
+                            event,
+                            "day",
+                            dynamic(
+                                wellKnown("google/type/date.proto", "Date"),
+                                "year",
+                                2024,
+                                "month",
+                                13,
+                                "day",
+                                1)))));
+    assertTrue(date.getMessage().contains("Invalid Date: year=2024, month=13, day=1"));
+
+    final DataException time =
+        assertThrows(
+            DataException.class,
+            () ->
+                converter.toConnectData(
+                    "events",
+                    wire(
+                        1,
+                        dynamic(
+                            event,
+                            "at",
+                            dynamic(
+                                wellKnown("google/type/timeofday.proto", "TimeOfDay"),
+                                "hours",
+                                25)))));
+    assertTrue(time.getMessage().contains("Invalid TimeOfDay: hours=25"));
+  }
+
+  @Test
+  void readsMessagesNamedLikeDateAndTimeWithOtherFieldsAsStructs() {
+    converter.configure(config(false), false);
+    registry.addSchema(
+        1,
+        """
+        syntax = "proto3";
+        package google.type;
+
+        message Date {
+          string year = 1;
+        }
+        message Holder {
+          Date day = 1;
+        }
+        """,
+        List.of());
+
+    final SchemaAndValue decoded =
+        converter.toConnectData("events", HexFormat.of().parseHex("000000000102020a050a03616263"));
+
+    assertEquals(Schema.Type.STRUCT, decoded.schema().field("day").schema().type());
+    assertEquals("abc", ((Struct) ((Struct) decoded.value()).get("day")).get("year"));
+  }
+
+  private static Descriptor eventType(DescriptorProto event) {
+    return protoFile(
+            "event.proto",
+            "common",
+            List.of(
+                wellKnown("google/type/date.proto", "Date").getFile(),
+                wellKnown("google/type/timeofday.proto", "TimeOfDay").getFile(),
+                decimalType().getFile()),
+            event)
+        .findMessageTypeByName("Event");
+  }
+
+  private static Descriptor wellKnown(String file, String message) {
+    return java.util.Arrays.stream(FileDescriptorUtils.baseDependencies())
+        .filter(dependency -> dependency.getName().equals(file))
+        .findFirst()
+        .orElseThrow()
+        .findMessageTypeByName(message);
+  }
+
+  private static Descriptor decimalType() {
+    return protoFile(
+            "confluent/type/decimal.proto",
+            "confluent.type",
+            List.of(),
+            messageType(
+                "Decimal",
+                field("value", 1, Type.TYPE_BYTES),
+                field("precision", 2, Type.TYPE_UINT32),
+                field("scale", 3, Type.TYPE_INT32)))
+        .findMessageTypeByName("Decimal");
+  }
+
+  private static DescriptorProto mapEntry(String name, FieldDescriptorProto.Builder value) {
+    return messageType(name, field("key", 1, Type.TYPE_STRING), value).toBuilder()
+        .setOptions(
+            com.google.protobuf.DescriptorProtos.MessageOptions.newBuilder().setMapEntry(true))
+        .build();
+  }
+
+  private void registerDecimalSchema(int id, String messages) {
+    registry.addSchema(
+        id,
+        """
+        syntax = "proto3";
+        package common;
+        import "google/type/date.proto";
+        import "google/type/timeofday.proto";
+        import "confluent/type/decimal.proto";
+        """
+            + messages,
+        List.of(reference("confluent/type/decimal.proto", "confluent/type/decimal.proto", 1)));
+    registry.addVersion(
+        "confluent/type/decimal.proto",
+        1,
+        """
+        syntax = "proto3";
+        package confluent.type;
+        message Decimal {
+          bytes value = 1;
+          uint32 precision = 2;
+          int32 scale = 3;
+        }
+        """,
+        List.of());
   }
 
   private String registeredName(String subject) {

@@ -20,19 +20,29 @@ import com.google.protobuf.Descriptors.Descriptor;
 import com.google.protobuf.Descriptors.FieldDescriptor;
 import com.google.protobuf.Message;
 import com.google.protobuf.WrappersProto;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.math.MathContext;
 import java.nio.ByteBuffer;
+import java.time.DateTimeException;
+import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
+import org.apache.kafka.connect.data.Date;
+import org.apache.kafka.connect.data.Decimal;
 import org.apache.kafka.connect.data.Field;
 import org.apache.kafka.connect.data.Schema;
 import org.apache.kafka.connect.data.SchemaAndValue;
 import org.apache.kafka.connect.data.SchemaBuilder;
 import org.apache.kafka.connect.data.Struct;
+import org.apache.kafka.connect.data.Time;
 import org.apache.kafka.connect.data.Timestamp;
 import org.apache.kafka.connect.errors.DataException;
 
@@ -40,6 +50,14 @@ import org.apache.kafka.connect.errors.DataException;
 final class LogicalTypeReader {
 
   private static final String KEY = "key";
+  private static final String DATE_TYPE = "google.type.Date";
+  private static final String TIME_TYPE = "google.type.TimeOfDay";
+  private static final String DECIMAL_TYPE = "confluent.type.Decimal";
+  private static final String PRECISION_PARAMETER = "connect.decimal.precision";
+  private static final long NANOS_PER_MILLI = 1_000_000L;
+  private static final List<String> DATE_FIELDS = List.of("year", "month", "day");
+  private static final List<String> TIME_FIELDS = List.of("hours", "minutes", "seconds", "nanos");
+  private static final List<String> DECIMAL_FIELDS = List.of("value", "precision", "scale");
   private static final java.util.Set<String> WRAPPER_NAMES =
       java.util.Set.of(
           "DoubleValue",
@@ -57,10 +75,13 @@ final class LogicalTypeReader {
   /**
    * Converts what Apicurio produced for {@code message} into the Connect form described above.
    * Apicurio builds a new schema for every message, so the converted schema is looked up in {@code
-   * readSchemas} by the decoded one to hand out the same instance for every record of a schema.
+   * readSchemas} by the message descriptor to hand out the same instance for every record of a
+   * schema. The descriptor is the key, and not the decoded schema, because the scale of a Decimal
+   * is only in the descriptor: two schemas can decode to the same Connect schema with another
+   * scale.
    */
   static SchemaAndValue toConnect(
-      Message message, SchemaAndValue decoded, Map<Schema, Schema> readSchemas) {
+      Message message, SchemaAndValue decoded, Map<Descriptor, Schema> readSchemas) {
     if (decoded.value() == null) {
       return decoded;
     }
@@ -68,11 +89,11 @@ final class LogicalTypeReader {
     if (isWrapper(descriptor)) {
       return unwrap(message, descriptor);
     }
-    if (isTimestampStruct(decoded.schema()) || !hasLogicalStruct(decoded.schema())) {
+    if (isWellKnownStruct(decoded.schema()) || !hasLogicalStruct(decoded.schema())) {
       return decoded;
     }
     final Schema schema =
-        readSchemas.computeIfAbsent(decoded.schema(), LogicalTypeReader::readSchema);
+        readSchemas.computeIfAbsent(descriptor, type -> readStructSchema(decoded.schema(), type));
     return new SchemaAndValue(
         schema, readValue(schema, decoded.schema(), decoded.value(), message));
   }
@@ -143,9 +164,42 @@ final class LogicalTypeReader {
                     schema.name().substring(LogicalTypes.WRAPPER_PACKAGE.length() + 1)));
   }
 
-  /** A struct that is read as a Connect Timestamp or as a primitive. */
+  private static boolean isDateStruct(Schema schema) {
+    return isStruct(schema, DATE_TYPE, DATE_FIELDS);
+  }
+
+  private static boolean isTimeStruct(Schema schema) {
+    return isStruct(schema, TIME_TYPE, TIME_FIELDS);
+  }
+
+  private static boolean isDecimalStruct(Schema schema) {
+    return isStruct(schema, DECIMAL_TYPE, DECIMAL_FIELDS)
+        && schema.field("value").schema().type() == Schema.Type.BYTES;
+  }
+
+  /** A struct with this name and exactly these fields, which are all {@code INT32} but "value". */
+  private static boolean isStruct(Schema schema, String name, List<String> fields) {
+    return schema.type() == Schema.Type.STRUCT
+        && name.equals(schema.name())
+        && schema.fields().stream().map(Field::name).toList().equals(fields)
+        && schema.fields().stream()
+            .allMatch(
+                f ->
+                    f.schema().type() == Schema.Type.INT32
+                        || (DECIMAL_TYPE.equals(name) && "value".equals(f.name())));
+  }
+
+  /** A struct that is read as a Connect logical type, but not a wrapper. */
+  private static boolean isWellKnownStruct(Schema schema) {
+    return isTimestampStruct(schema)
+        || isDateStruct(schema)
+        || isTimeStruct(schema)
+        || isDecimalStruct(schema);
+  }
+
+  /** A struct that is read as a Connect logical type or as a primitive. */
   private static boolean isLogicalStruct(Schema schema) {
-    return isTimestampStruct(schema) || isWrapperStruct(schema);
+    return isWellKnownStruct(schema) || isWrapperStruct(schema);
   }
 
   private static boolean hasLogicalStruct(Schema schema) {
@@ -182,34 +236,100 @@ final class LogicalTypeReader {
     };
   }
 
-  private static Schema readSchema(Schema schema) {
+  /**
+   * The Connect schema for the schema Apicurio decoded for the message {@code type}. {@code site}
+   * is the field of the Protobuf message that {@code schema} is the schema of, which tells the
+   * scale of a Decimal.
+   */
+  private static Schema readSchema(Schema schema, FieldDescriptor site) {
     if (!hasLogicalStruct(schema)) {
       return schema;
     }
     if (isTimestampStruct(schema)) {
       return Timestamp.builder().optional().build();
     }
+    if (isDateStruct(schema)) {
+      return Date.builder().optional().build();
+    }
+    if (isTimeStruct(schema)) {
+      return Time.builder().optional().build();
+    }
+    if (isDecimalStruct(schema)) {
+      return decimalSchema(site);
+    }
     if (isWrapperStruct(schema)) {
       return wrapperPrimitive(schema);
     }
-    final SchemaBuilder builder =
-        switch (schema.type()) {
-          case STRUCT -> {
-            final SchemaBuilder struct = SchemaBuilder.struct();
-            LogicalTypes.copyMetadata(schema, struct);
-            for (Field field : schema.fields()) {
-              struct.field(field.name(), readSchema(field.schema()));
-            }
-            yield struct;
-          }
-          case ARRAY -> SchemaBuilder.array(readSchema(schema.valueSchema()));
-          case MAP -> SchemaBuilder.map(schema.keySchema(), readSchema(schema.valueSchema()));
-          default -> throw new DataException("Unexpected schema type " + schema.type());
-        };
+    return switch (schema.type()) {
+      case STRUCT -> readStructSchema(schema, site == null ? null : site.getMessageType());
+      case ARRAY ->
+          optionalLike(
+              schema, SchemaBuilder.array(readSchema(schema.valueSchema(), itemSite(site))));
+      case MAP ->
+          optionalLike(
+              schema,
+              SchemaBuilder.map(
+                  schema.keySchema(), readSchema(schema.valueSchema(), valueSite(site))));
+      default -> throw new DataException("Unexpected schema type " + schema.type());
+    };
+  }
+
+  private static Schema readStructSchema(Schema schema, Descriptor type) {
+    final Map<String, FieldDescriptor> protoFields = protoFields(type);
+    final SchemaBuilder struct = SchemaBuilder.struct();
+    LogicalTypes.copyMetadata(schema, struct);
+    for (Field field : schema.fields()) {
+      struct.field(field.name(), readSchema(field.schema(), protoFields.get(field.name())));
+    }
+    return optionalLike(schema, struct);
+  }
+
+  private static Schema optionalLike(Schema schema, SchemaBuilder builder) {
     if (schema.isOptional()) {
       builder.optional();
     }
     return builder.build();
+  }
+
+  /** The field that holds the items of a list: the field itself, or the list in its wrapper. */
+  private static FieldDescriptor itemSite(FieldDescriptor site) {
+    if (site != null
+        && !site.isRepeated()
+        && site.getJavaType() == FieldDescriptor.JavaType.MESSAGE) {
+      return site.getMessageType().findFieldByName("items");
+    }
+    return site;
+  }
+
+  /** The {@code value} field of the entry of a map. */
+  private static FieldDescriptor valueSite(FieldDescriptor site) {
+    return site == null || site.getJavaType() != FieldDescriptor.JavaType.MESSAGE
+        ? null
+        : site.getMessageType().findFieldByName(LogicalTypes.VALUE);
+  }
+
+  /**
+   * A Decimal with the scale and precision of the field, as set by the {@code
+   * (confluent.field_meta)} option that {@link SchemaTextAdapter} keeps in the {@code json_name}.
+   * Without them the scale is 0 and the precision is not set.
+   */
+  private static Schema decimalSchema(FieldDescriptor site) {
+    int scale = 0;
+    String precision = null;
+    if (site != null) {
+      final String jsonName = site.toProto().getJsonName();
+      if (jsonName.startsWith(SchemaTextAdapter.JSON_NAME_DECIMAL)) {
+        final String[] parts =
+            jsonName.substring(SchemaTextAdapter.JSON_NAME_DECIMAL.length()).split(":", 3);
+        scale = parts[0].isEmpty() ? 0 : Integer.parseInt(parts[0]);
+        precision = parts[1].isEmpty() ? null : parts[1];
+      }
+    }
+    final SchemaBuilder decimal = Decimal.builder(scale).optional();
+    if (precision != null) {
+      decimal.parameter(PRECISION_PARAMETER, precision);
+    }
+    return decimal.build();
   }
 
   /**
@@ -234,6 +354,15 @@ final class LogicalTypeReader {
               Math.addExact(
                   Math.multiplyExact(seconds, LogicalTypes.MILLIS_PER_SECOND),
                   nanos / LogicalTypes.NANOS_PER_MILLI));
+        }
+        if (isDateStruct(original)) {
+          return date(source);
+        }
+        if (isTimeStruct(original)) {
+          return time(source);
+        }
+        if (isDecimalStruct(original)) {
+          return decimal(source);
         }
         return readStruct(target, original, source, (Message) proto);
       case ARRAY:
@@ -268,6 +397,64 @@ final class LogicalTypeReader {
     }
   }
 
+  /** Midnight UTC of the day; a field that is not set counts as 0, which is not a valid date. */
+  private static java.util.Date date(Struct source) {
+    final Calendar calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+    calendar.setLenient(false);
+    calendar.clear();
+    try {
+      calendar.set(source.getInt32("year"), source.getInt32("month") - 1, source.getInt32("day"));
+      return calendar.getTime();
+    } catch (IllegalArgumentException e) {
+      throw new DataException(
+          "Invalid Date: year="
+              + source.getInt32("year")
+              + ", month="
+              + source.getInt32("month")
+              + ", day="
+              + source.getInt32("day"),
+          e);
+    }
+  }
+
+  /** The milliseconds since midnight; a field that is not set counts as 0. */
+  private static java.util.Date time(Struct source) {
+    try {
+      final LocalTime time =
+          LocalTime.of(
+              source.getInt32("hours"),
+              source.getInt32("minutes"),
+              source.getInt32("seconds"),
+              source.getInt32("nanos"));
+      return new java.util.Date(time.toNanoOfDay() / NANOS_PER_MILLI);
+    } catch (DateTimeException e) {
+      throw new DataException(
+          "Invalid TimeOfDay: hours="
+              + source.getInt32("hours")
+              + ", minutes="
+              + source.getInt32("minutes")
+              + ", seconds="
+              + source.getInt32("seconds")
+              + ", nanos="
+              + source.getInt32("nanos"),
+          e);
+    }
+  }
+
+  /** The scale is the one of the value, and a precision that is not set means no rounding. */
+  private static BigDecimal decimal(Struct source) {
+    final Object bytes = source.get(LogicalTypes.VALUE);
+    final BigInteger unscaled =
+        new BigInteger(
+            bytes instanceof ByteBuffer buffer
+                ? ByteString.copyFrom(buffer.duplicate()).toByteArray()
+                : (byte[]) bytes);
+    final int precision = source.getInt32("precision");
+    return precision == 0
+        ? new BigDecimal(unscaled, source.getInt32("scale"))
+        : new BigDecimal(unscaled, source.getInt32("scale"), new MathContext(precision));
+  }
+
   /**
    * The map entries of the wire message with one entry per key: the last one, as Protobuf requires
    * when a key is repeated, at the position of the first one, which is the order of the map that
@@ -292,10 +479,7 @@ final class LogicalTypeReader {
   }
 
   private static Struct readStruct(Schema target, Schema original, Struct source, Message message) {
-    final Map<String, FieldDescriptor> protoFields = new HashMap<>();
-    for (FieldDescriptor field : message.getDescriptorForType().getFields()) {
-      protoFields.put(connectName(field), field);
-    }
+    final Map<String, FieldDescriptor> protoFields = protoFields(message.getDescriptorForType());
     final Struct result = new Struct(target);
     for (Field field : original.fields()) {
       final Object fieldValue = source.getWithoutDefault(field.name());
@@ -318,6 +502,16 @@ final class LogicalTypeReader {
           readValue(target.field(field.name()).schema(), field.schema(), fieldValue, proto));
     }
     return result;
+  }
+
+  private static Map<String, FieldDescriptor> protoFields(Descriptor type) {
+    final Map<String, FieldDescriptor> protoFields = new HashMap<>();
+    if (type != null) {
+      for (FieldDescriptor field : type.getFields()) {
+        protoFields.put(connectName(field), field);
+      }
+    }
+    return protoFields;
   }
 
   /** The Connect field name Apicurio stores in {@code json_name} when it differs from the name. */
